@@ -163,7 +163,7 @@
     }
 </script>
 
-<div class="max-h-[80vh] overflow-auto p-6 relative">
+<div class="max-h-[80vh] overflow-auto px-4 py-2 relative">
     <InfiniteScanLoader loading={$submitting || connectionQuery.isLoading} />
 
     {#if connectionQuery.isError}
@@ -175,7 +175,7 @@
         </Alert.Root>
     {/if}
 
-    <Alert.Root variant="default" class="my-4 bg-yellow-400/10">
+    <Alert.Root variant="default" class="my-2 bg-yellow-400/10">
         <Alert.Title class="flex gap-2 items-center text-xs  text-yellow-400">
             <CircleAlert size={12} />Only BullMQ v5 is supported for now!
         </Alert.Title>
@@ -245,11 +245,7 @@
                         <Field.Label for="username">
                             Username (Optional)
                         </Field.Label>
-                        <Input
-                            id="username"
-                            bind:value={$form.username}
-                            placeholder="NULL"
-                        />
+                        <Input id="username" bind:value={$form.username} />
                     </Field.Field>
 
                     <Field.Field>
