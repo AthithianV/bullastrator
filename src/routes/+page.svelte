@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
 
-    import UpdateToaster from "$lib/shared/components/updater/UpdateToaster.svelte";
     import Zoom from "settings/components/Zoom.svelte";
     import { globalStore } from "shared/stores/global.svelte";
     import ProtectedRoute from "$lib/features/user/components/ProtectedRoute.svelte";
@@ -9,9 +8,12 @@
     import WebTitlebar from "$lib/layouts/WebTitlebar.svelte";
     import MainPanel from "$lib/layouts/MainPanel.svelte";
     import { invokeWrapper } from "$lib/shared/helpers/invokeWrapper";
+    import { runtime } from "shared/runtime";
 
     onMount(async () => {
-        await invokeWrapper("show_main_window");
+        if (runtime.isDesktop) {
+            await invokeWrapper("show_main_window");
+        }
     });
 
     onMount(() => {
@@ -25,7 +27,6 @@
     <Zoom />
     {#if !globalStore.isWeb}
         <TitleBar />
-        <UpdateToaster />
     {:else}
         <WebTitlebar />
     {/if}

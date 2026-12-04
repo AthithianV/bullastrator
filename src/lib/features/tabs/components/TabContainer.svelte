@@ -27,7 +27,7 @@
 
     const tabQuery = useGetTabs();
     const activeTabQuery = useGetActiveTabId();
-    const { mutateAsync: closeTab } = useDeleteTab();
+    const { mutateAsync: closeTab, isPending } = useDeleteTab();
     const { mutateAsync: setActiveTabMutateAsync } = useSetActiveTab();
     const { mutateAsync: reorderTabs } = useReorderTabs();
 
@@ -66,9 +66,11 @@
                 tabId,
                 tabQuery.data,
             );
-            await setActiveTabMutateAsync(newActiveTabId ?? null);
-        }
 
+            if (newActiveTabId) {
+                await setActiveTabMutateAsync(newActiveTabId);
+            }
+        }
         closeTab(tabId);
     };
 
@@ -136,9 +138,10 @@
                                 value={tab.id}
                                 class={cn(
                                     "shrink-0",
-                                    "data-[state=active]:bg-accent",
-                                    "dark:data-[state=active]:text-accent-foreground",
-                                    "dark:data-[state=active]:bg-accent-foreground/10",
+                                    "data-[state=active]:bg-card dark:data-[state=active]:bg-card",
+                                    "data-[state=active]:border-none ",
+                                    "data-[state=active]:opacity-100",
+                                    "opacity-80",
                                     "h-8 rounded-sm px-3 py-1",
                                     "flex items-center cursor-pointer",
                                 )}
@@ -178,6 +181,7 @@
                                         e.stopPropagation();
                                         handleCloseTab(e, tab.id);
                                     }}
+                                    disabled={isPending}
                                 >
                                     <X size={8} class="w-2 h-2" />
                                 </Button>

@@ -6,7 +6,6 @@ use crate::models::{
     Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, Queue, UpdateConnection,
     connection::{ConnectionCredentials, InsecureConnectionCredentials},
 };
-
 #[derive(sqlx::FromRow)]
 struct ConnectionQueueRow {
     connection_id: String,
@@ -281,7 +280,18 @@ impl ConnectionRepository {
         .await?)
     }
 
+    pub async fn update_password(&self, id: &str, password: Option<String>) -> Result<()> {
+        sqlx::query("UPDATE connections SET password = NULLIF(?, '') WHERE id = ?")
+            .bind(password)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn update(&self, id: &str, data: UpdateConnection) -> Result<Connection> {
+        let should_update_username = data.username.is_some();
+        let should_update_password = data.password.is_some();
         let result = sqlx::query(
             r#"
             UPDATE
@@ -290,8 +300,8 @@ impl ConnectionRepository {
                 name = COALESCE(?, name),
                 host = COALESCE(?, host),
                 port = COALESCE(?, port),
-                username = COALESCE(?, username),
-                password = COALESCE(?, password),
+                username = CASE WHEN ? THEN NULLIF(?, '') ELSE username END,
+                password = CASE WHEN ? THEN NULLIF(?, '') ELSE password END,
                 db = COALESCE(?, db),
                 bullmq_prefix = COALESCE(?, bullmq_prefix),
                 is_tls_enabled = COALESCE(?, is_tls_enabled),
@@ -303,7 +313,9 @@ impl ConnectionRepository {
         .bind(data.name)
         .bind(data.host)
         .bind(data.port)
+        .bind(should_update_username)
         .bind(data.username)
+        .bind(should_update_password)
         .bind(data.password)
         .bind(data.db)
         .bind(data.bullmq_prefix)
