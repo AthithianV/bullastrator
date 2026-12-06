@@ -28,9 +28,39 @@ pub async fn auth_middleware(
         .map_err(|_| StatusCode::UNAUTHORIZED)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
+    let is_global_admin = state
+        .users
+        .is_global_admin(&user_id)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let role = if is_global_admin {
+        "GLOBAL_ADMIN".to_string()
+    } else {
+        "USER".to_string()
+    };
+
     request
         .extensions_mut()
-        .insert(AuthenticatedUser { id: user_id });
+        .insert(AuthenticatedUser { id: user_id, role });
+
+    Ok(next.run(request).await)
+}
+
+pub async fn global_admin_middleware(
+    State(state): State<AppState>,
+    axum::Extension(user): axum::Extension<AuthenticatedUser>,
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let is_global_admin = state
+        .users
+        .is_global_admin(&user.id)
+        .await
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+
+    if !is_global_admin {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     Ok(next.run(request).await)
 }

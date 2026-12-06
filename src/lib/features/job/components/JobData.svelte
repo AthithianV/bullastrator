@@ -2,13 +2,14 @@
     import * as ButtonGroup from "ui/button-group";
     import Button from "ui/button/button.svelte";
 
-    import { Check, Copy, Share, SquarePen } from "@lucide/svelte";
+    import { SquarePen } from "@lucide/svelte";
     import { useUpdateJobData } from "../hooks/job.hooks.svelte";
 
     import DataEditor from "components/editor/Editor.svelte";
     import { useQueueState } from "queue/store/queueContext.svelte";
 
-    const { jobData }: { jobData: string } = $props<{ jobData: string }>();
+    const { jobData, canEdit = true }: { jobData: string; canEdit?: boolean } =
+        $props();
 
     const { mutateAsync: updateJobData } = useUpdateJobData();
 
@@ -19,7 +20,7 @@
     let isJobDataChanges = $derived(jobData !== newJobData);
 
     const updateData = async () => {
-        if (newJobData === jobData) return;
+        if (!canEdit || newJobData === jobData) return;
 
         if (
             jobData &&
@@ -32,35 +33,25 @@
             });
         }
     };
-
-    let copied = $state(false); // Using Svelte 5 state; use let copied = false if on Svelte 4
-
-    async function handleCopy() {
-        try {
-            // jobData is the value from your DataEditor
-            await navigator.clipboard.writeText(newJobData);
-
-            copied = true;
-            setTimeout(() => {
-                copied = false;
-            }, 1000);
-        } catch (err) {
-            console.error("Failed to copy: ", err);
-        }
-    }
 </script>
 
-<DataEditor class="h-[55vh] rounded-md" bind:value={newJobData} />
-<ButtonGroup.Root class="flex justify-between items-center w-full mt-2">
-    <div></div>
+<DataEditor
+    class="h-[55vh] rounded-md"
+    bind:value={newJobData}
+    readOnly={!canEdit}
+/>
+{#if canEdit && queueState.currentStatus !== "active"}
+    <ButtonGroup.Root class="flex justify-between items-center w-full mt-2">
+        <div></div>
 
-    <ButtonGroup.ButtonGroup>
-        {#if queueState.currentStatus !== "active"}
+        <ButtonGroup.ButtonGroup>
             <Button
                 class="border-e"
                 onclick={updateData}
-                disabled={!isJobDataChanges}><SquarePen /> Update</Button
+                disabled={!isJobDataChanges}
             >
-        {/if}
-    </ButtonGroup.ButtonGroup>
-</ButtonGroup.Root>
+                <SquarePen /> Update
+            </Button>
+        </ButtonGroup.ButtonGroup>
+    </ButtonGroup.Root>
+{/if}

@@ -33,16 +33,16 @@ export const useSyncAllQueues = () => {
     onMutate: (connectionId: string) => {
       queueStore.isSyncing = true;
       queueStore.connectionOnSync = connectionId;
-      queueStore.isSyncing = true;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: [...QUEUE_QUERY_KEY, "ACTIVE_WORKSPACE"],
-      });
     },
     onSettled: () => {
       queueStore.isSyncing = false;
       queueStore.connectionOnSync = null;
+      queryClient.invalidateQueries({
+        queryKey: [...QUEUE_QUERY_KEY, "ACTIVE_WORKSPACE"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["connections"],
+      });
     },
     retry: false,
   }));
@@ -143,7 +143,10 @@ export const useGetAllQueues = () => {
   return createQuery(() => ({
     queryKey: [...QUEUE_QUERY_KEY, "ACTIVE_WORKSPACE", queueStore.isSyncing],
     queryFn: () => invokeWrapper<ConnectionWithQueue[]>("get_all_queues_by_workspace"),
-    refetchInterval: queueStore.isSyncing ? 5000 : false,
+    refetchInterval: (query) =>
+      queueStore.isSyncing || query.state.data?.some((conn) => conn.isSyncing)
+        ? 5000
+        : false,
     placeholderData: (previousData) => previousData,
     staleTime: 0,
   }));

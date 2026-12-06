@@ -15,27 +15,39 @@
     import ConnectionCommands from "connection/components/ConnectionCommands.svelte";
     import DialogWrapper from "components/wrapper/DialogWrapper.svelte";
     import CreateEditFolder from "folder/components/CreateEditFolder.svelte";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
+    import { runtime } from "shared/runtime";
 
     const query = useGetAllQueues();
+    const session = useGetSession();
+    const activeWorkspace = useGetActiveWorkspace();
+    const isWorkspaceAdmin = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            activeWorkspace.data?.role === "ADMIN",
+    );
 </script>
 
 <SidebarWrapper>
     {#snippet header()}
         <h1 class="font-semibold">Queues</h1>
-        <div>
-            <DialogWrapper
-                title="Add new Connection"
-                description="Complete to add new Connection"
-            >
-                {#snippet trigger()}
-                    <Plus class="h-4" />
-                {/snippet}
+        {#if isWorkspaceAdmin}
+            <div>
+                <DialogWrapper
+                    title="Add new Connection"
+                    description="Complete to add new Connection"
+                >
+                    {#snippet trigger()}
+                        <Plus class="h-4" />
+                    {/snippet}
 
-                {#snippet children(onComplete)}
-                    <ConnectionForm {onComplete} />
-                {/snippet}
-            </DialogWrapper>
-        </div>
+                    {#snippet children(onComplete)}
+                        <ConnectionForm {onComplete} />
+                    {/snippet}
+                </DialogWrapper>
+            </div>
+        {/if}
     {/snippet}
 
     {#snippet content()}
@@ -89,22 +101,28 @@
                                     <div
                                         class="flex-1 flex justify-between items-center"
                                     >
-                                        <span class="font-semibold truncate"
-                                            >{conn.name}</span
-                                        >
-                                        <ConnectionCommands
-                                            connection={conn}
-                                            className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-                                        />
+                                        <span class="font-semibold truncate">
+                                            {conn.name}
+                                        </span>
+                                        {#if isWorkspaceAdmin}
+                                            <ConnectionCommands
+                                                connection={conn}
+                                                className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                                            />
+                                        {/if}
                                     </div>
                                 </div>
                             </Accordion.Trigger>
                             <InfiniteScanLoader
-                                loading={queueStore.isSyncing &&
-                                    queueStore.connectionOnSync === conn.id}
+                                loading={Boolean(conn.isSyncing) ||
+                                    (queueStore.isSyncing &&
+                                        queueStore.connectionOnSync ===
+                                            conn.id)}
                             />
                         </div>
-                        <CreateEditFolder connectionId={conn.id} />
+                        {#if isWorkspaceAdmin}
+                            <CreateEditFolder connectionId={conn.id} />
+                        {/if}
                         <Accordion.Content class={cn("pl-0")}>
                             <FolderList connectionId={conn.id} />
                         </Accordion.Content>

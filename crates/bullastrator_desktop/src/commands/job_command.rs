@@ -6,14 +6,14 @@ use bullastrator_core::{
     services::job::JobService,
     state::AppState,
 };
-use bullastrator_storage::models::WorkspaceRole;
+use bullastrator_storage::models::ConnectionRole;
 use serde_json::Value;
 use tauri::{State, command};
 
 async fn service(
     state: &AppState,
     connection_id: &str,
-    role: WorkspaceRole,
+    role: ConnectionRole,
 ) -> Result<JobService, String> {
     let user = state
         .users
@@ -39,7 +39,7 @@ pub async fn get_jobs_in_queue(
     cursor: usize,
     limit: usize,
 ) -> Result<JobSearchResult, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::VIEWER).await?;
+    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     service
         .get_jobs_in_queue_service(queue_name, status, filters, cursor, limit)
         .await
@@ -54,7 +54,7 @@ pub async fn get_jobs_by_id(
     job_id: String,
     status: JobStatus,
 ) -> Result<Option<JobDetails>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::VIEWER).await?;
+    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     service
         .get_jobs_by_id_service(queue_name, job_id, status)
         .await
@@ -71,7 +71,7 @@ pub async fn get_jobs_data(
     start: Option<i32>,
     end: Option<i32>,
 ) -> Result<Vec<Value>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::VIEWER).await?;
+    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     service
         .get_job_data(queue_name, job_ids, status, start, end)
         .await
@@ -85,7 +85,7 @@ pub async fn get_job_logs(
     queue_name: String,
     job_id: String,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::VIEWER).await?;
+    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     service
         .get_job_logs_service(queue_name, job_id)
         .await
@@ -98,7 +98,7 @@ pub async fn get_job_count_in_queue(
     connection_id: String,
     queue_name: String,
 ) -> Result<Vec<QueueJobCounts>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::VIEWER).await?;
+    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     let counts = service
         .get_job_count_in_queue_service(vec![&queue_name])
         .await
@@ -113,7 +113,7 @@ pub async fn add_job_to_queue(
     queue_name: String,
     jobs: Vec<AddJobModel>,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .add_job_to_queue_service(queue_name, jobs)
         .await
@@ -128,7 +128,7 @@ pub async fn update_job_data(
     job_id: String,
     job_data: Value,
 ) -> Result<String, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .update_job_data_service(queue_name, job_id, job_data)
         .await
@@ -144,7 +144,7 @@ pub async fn retry_failed_jobs(
     strategy: RetryStrategy,
     retry_job_status: RetryJobStatus,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .retry_failed_jobs_service(queue_name, job_ids, strategy, &retry_job_status)
         .await
@@ -159,7 +159,7 @@ pub async fn retry_all_failed_jobs(
     strategy: RetryStrategy,
     retry_job_status: RetryJobStatus,
 ) -> Result<String, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .retry_all_failed_jobs_service(queue_name, strategy, &retry_job_status)
         .await
@@ -173,7 +173,7 @@ pub async fn promote_jobs(
     connection_id: String,
     job_ids: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .promote_jobs_service(queue_name, job_ids)
         .await
@@ -186,7 +186,7 @@ pub async fn promote_all_jobs(
     queue_name: String,
     connection_id: String,
 ) -> Result<String, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .promote_all_jobs_service(queue_name)
         .await
@@ -200,7 +200,7 @@ pub async fn delete_jobs(
     connection_id: String,
     job_ids: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .delete_jobs_service(queue_name, job_ids, false)
         .await
@@ -214,7 +214,7 @@ pub async fn delete_all_jobs(
     status: JobStatus,
     connection_id: String,
 ) -> Result<String, String> {
-    let service = service(&state, &connection_id, WorkspaceRole::EDITOR).await?;
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
         .delete_all_jobs_in_state_service(queue_name, status, false)
         .await

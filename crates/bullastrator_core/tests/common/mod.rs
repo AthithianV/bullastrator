@@ -1,0 +1,67 @@
+use bullastrator_core::services::{
+    connection::ConnectionService, folder::FolderService, tab::TabService,
+    workspace::WorkspaceService,
+};
+use bullastrator_storage::{
+    models::CreateConnection,
+    repositories::{
+        ConnectionRepository, FolderRepository, TabRepository, UserRepository, UserRoleRepository,
+        WorkspaceRepository,
+    },
+    run_migrations,
+};
+use sqlx::sqlite::SqlitePoolOptions;
+
+pub struct TestContext {
+    pub users: UserRepository,
+    pub roles: UserRoleRepository,
+    pub workspaces: WorkspaceService,
+    pub connections: ConnectionService,
+    pub folders: FolderService,
+    pub tabs: TabService,
+}
+
+pub async fn setup() -> TestContext {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .expect("in-memory sqlite");
+    run_migrations(&pool).await.expect("migrations");
+
+    let users = UserRepository::new(pool.clone());
+    let roles = UserRoleRepository::new(pool.clone());
+    let workspaces = WorkspaceService::new(WorkspaceRepository::new(pool.clone()));
+    let connections =
+        ConnectionService::new(ConnectionRepository::new(pool.clone()), workspaces.clone());
+    let tabs = TabService::new(TabRepository::new(pool.clone()), workspaces.clone());
+    let folders = FolderService::new(
+        FolderRepository::new(pool),
+        connections.clone(),
+        tabs.clone(),
+    );
+
+    TestContext {
+        users,
+        roles,
+        workspaces,
+        connections,
+        folders,
+        tabs,
+    }
+}
+
+pub fn sample_connection(name: &str) -> CreateConnection {
+    CreateConnection {
+        name: name.to_string(),
+        host: "127.0.0.1".to_string(),
+        port: 6379,
+        username: None,
+        password: None,
+        db: Some(0),
+        bullmq_prefix: Some("bull".to_string()),
+        color: None,
+        label: None,
+        is_tls_enabled: false,
+    }
+}

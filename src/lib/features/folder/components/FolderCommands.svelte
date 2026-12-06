@@ -16,12 +16,23 @@
     import { useCreateTab } from "tabs/hooks/tab.hooks";
     import type { ReadFolderWithQueuesModel } from "folder/interface/folder.types";
     import { explorerStore } from "$lib/features/explorer/store/explorer.svelte";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
+    import { runtime } from "shared/runtime";
 
     const {
         folder,
     }: {
         folder: ReadFolderWithQueuesModel;
     } = $props();
+
+    const session = useGetSession();
+    const activeWorkspace = useGetActiveWorkspace();
+    const isWorkspaceAdmin = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            activeWorkspace.data?.role === "ADMIN",
+    );
 
     const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: deleteFolder } = useDeleteFolder();
@@ -91,7 +102,7 @@
             <Folder class="w-4 h-4" />
             <span class="font-semibold truncate">{folder.title}</span>
         </div>
-        {#if !isAllQueuesFolder}
+        {#if isWorkspaceAdmin && !isAllQueuesFolder}
             <DropdownMenu.Root
                 open={explorerStore.openDropdownId === dropdownId}
                 onOpenChange={handleDropdownChange}

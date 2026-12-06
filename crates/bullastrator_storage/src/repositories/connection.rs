@@ -3,7 +3,8 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::models::{
-    Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, Queue, UpdateConnection,
+    Connection, ConnectionDetails, ConnectionRole, ConnectionWithQueues, CreateConnection, Queue,
+    UpdateConnection, WorkspacePermissionError,
     connection::{ConnectionCredentials, InsecureConnectionCredentials},
 };
 
@@ -12,11 +13,45 @@ struct ConnectionQueueRow {
     connection_id: String,
     workspace_id: String,
     connection_name: String,
+    role: String,
     color: Option<String>,
     label: Option<String>,
     queue_id: Option<String>,
     queue_connection_id: Option<String>,
     queue_name: Option<String>,
+}
+
+fn collect_connection_queues(rows: Vec<ConnectionQueueRow>) -> Vec<ConnectionWithQueues> {
+    let mut result: Vec<ConnectionWithQueues> = Vec::new();
+    for row in rows {
+        let connection_index =
+            if let Some(index) = result.iter().position(|item| item.id == row.connection_id) {
+                index
+            } else {
+                result.push(ConnectionWithQueues {
+                    id: row.connection_id.clone(),
+                    workspace_id: row.workspace_id,
+                    name: row.connection_name,
+                    is_syncing: false,
+                    role: row.role,
+                    color: row.color,
+                    label: row.label,
+                    queues: Vec::new(),
+                });
+                result.len() - 1
+            };
+
+        if let (Some(id), Some(connection_id), Some(queue_name)) =
+            (row.queue_id, row.queue_connection_id, row.queue_name)
+        {
+            result[connection_index].queues.push(Queue {
+                id,
+                connection_id,
+                queue_name,
+            });
+        }
+    }
+    result
 }
 
 #[derive(Clone)]
@@ -27,6 +62,29 @@ pub struct ConnectionRepository {
 impl ConnectionRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
+    }
+
+    pub async fn get_user_role(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<Option<ConnectionRole>, WorkspacePermissionError> {
+        let role: Option<String> = sqlx::query_scalar(
+            r#"
+            SELECT role
+            FROM user_connection_roles
+            WHERE connection_id = ?
+              AND user_id = ?
+            "#,
+        )
+        .bind(connection_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?;
+
+        role.map(|value| ConnectionRole::from_string(&value))
+            .transpose()
     }
 
     pub async fn create(
@@ -113,6 +171,34 @@ impl ConnectionRepository {
         .await?)
     }
 
+    pub async fn get_all_for_user(
+        &self,
+        workspace_id: &str,
+        user_id: &str,
+    ) -> Result<Vec<Connection>> {
+        Ok(sqlx::query_as::<_, Connection>(
+            r#"
+            SELECT
+                c.id,
+                c.workspace_id,
+                c.name,
+                c.last_synced_at,
+                c.color,
+                c.label
+            FROM connections c
+            INNER JOIN user_connection_roles ucr
+                ON ucr.connection_id = c.id
+               AND ucr.user_id = ?
+            WHERE c.workspace_id = ?
+            ORDER BY c.name
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn get_by_name(&self, workspace_id: &str, name: &str) -> Result<Option<Connection>> {
         Ok(sqlx::query_as::<_, Connection>(
             r#"
@@ -141,7 +227,7 @@ impl ConnectionRepository {
                     c.id AS connection_id,
                     c.workspace_id,
                     c.name AS connection_name,
-                    c.last_synced_at,
+                    'ADMIN' AS role,
                     c.color,
                     c.label,
                     q.id AS queue_id,
@@ -157,35 +243,41 @@ impl ConnectionRepository {
         .fetch_all(&self.pool)
         .await?;
 
-        let mut result: Vec<ConnectionWithQueues> = Vec::new();
-        for row in rows {
-            let connection_index =
-                if let Some(index) = result.iter().position(|item| item.id == row.connection_id) {
-                    index
-                } else {
-                    result.push(ConnectionWithQueues {
-                        id: row.connection_id.clone(),
-                        workspace_id: row.workspace_id,
-                        name: row.connection_name,
-                        color: row.color,
-                        label: row.label,
-                        queues: Vec::new(),
-                    });
-                    result.len() - 1
-                };
+        Ok(collect_connection_queues(rows))
+    }
 
-            if let (Some(id), Some(connection_id), Some(queue_name)) =
-                (row.queue_id, row.queue_connection_id, row.queue_name)
-            {
-                result[connection_index].queues.push(Queue {
-                    id,
-                    connection_id,
-                    queue_name,
-                });
-            }
-        }
+    pub async fn get_all_queues_for_user(
+        &self,
+        workspace_id: &str,
+        user_id: &str,
+    ) -> Result<Vec<ConnectionWithQueues>> {
+        let rows = sqlx::query_as::<_, ConnectionQueueRow>(
+            r#"
+                SELECT
+                    c.id AS connection_id,
+                    c.workspace_id,
+                    c.name AS connection_name,
+                    ucr.role AS role,
+                    c.color,
+                    c.label,
+                    q.id AS queue_id,
+                    q.connection_id AS queue_connection_id,
+                    q.queue_name
+                FROM connections c
+                INNER JOIN user_connection_roles ucr
+                    ON ucr.connection_id = c.id
+                   AND ucr.user_id = ?
+                LEFT JOIN queues q ON q.connection_id = c.id
+                WHERE c.workspace_id = ?
+                ORDER BY c.name, q.queue_name
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .fetch_all(&self.pool)
+        .await?;
 
-        Ok(result)
+        Ok(collect_connection_queues(rows))
     }
 
     pub async fn get_by_id(&self, id: &str) -> Result<Option<Connection>> {
@@ -281,7 +373,18 @@ impl ConnectionRepository {
         .await?)
     }
 
+    pub async fn update_password(&self, id: &str, password: Option<String>) -> Result<()> {
+        sqlx::query("UPDATE connections SET password = NULLIF(?, '') WHERE id = ?")
+            .bind(password)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn update(&self, id: &str, data: UpdateConnection) -> Result<Connection> {
+        let should_update_username = data.username.is_some();
+        let should_update_password = data.password.is_some();
         let result = sqlx::query(
             r#"
             UPDATE
@@ -290,8 +393,8 @@ impl ConnectionRepository {
                 name = COALESCE(?, name),
                 host = COALESCE(?, host),
                 port = COALESCE(?, port),
-                username = COALESCE(?, username),
-                password = COALESCE(?, password),
+                username = CASE WHEN ? THEN NULLIF(?, '') ELSE username END,
+                password = CASE WHEN ? THEN NULLIF(?, '') ELSE password END,
                 db = COALESCE(?, db),
                 bullmq_prefix = COALESCE(?, bullmq_prefix),
                 is_tls_enabled = COALESCE(?, is_tls_enabled),
@@ -303,7 +406,9 @@ impl ConnectionRepository {
         .bind(data.name)
         .bind(data.host)
         .bind(data.port)
+        .bind(should_update_username)
         .bind(data.username)
+        .bind(should_update_password)
         .bind(data.password)
         .bind(data.db)
         .bind(data.bullmq_prefix)

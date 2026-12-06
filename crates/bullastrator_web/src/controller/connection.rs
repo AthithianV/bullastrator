@@ -45,12 +45,12 @@ pub(crate) async fn update(
     Path(connection_id): Path<String>,
     Json(request): Json<UpdateConnection>,
 ) -> ApiResult<Json<Connection>> {
-    Ok(Json(
-        state
-            .connections
-            .update(&connection_id, &user.id, request)
-            .await?,
-    ))
+    let connection = state
+        .connections
+        .update(&connection_id, &user.id, request)
+        .await?;
+    state.invalidate_connection(&connection_id).await;
+    Ok(Json(connection))
 }
 
 pub(crate) async fn delete(
@@ -93,7 +93,7 @@ pub(crate) async fn redis_health(
         .authorize(
             &connection_id,
             &user.id,
-            bullastrator_storage::models::WorkspaceRole::VIEWER,
+            bullastrator_storage::models::ConnectionRole::VIEWER,
         )
         .await?;
     Ok(Json(

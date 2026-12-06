@@ -9,7 +9,7 @@ use bullastrator_storage::repositories::QueueRepository;
 
 use super::RedisConnection;
 use super::connection::ConnectionService;
-use bullastrator_storage::models::WorkspaceRole;
+use bullastrator_storage::models::ConnectionRole;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +41,7 @@ impl QueueService {
         }
     }
 
-    async fn authorize(&self, user_id: &str, role: WorkspaceRole) -> Result<()> {
+    async fn authorize(&self, user_id: &str, role: ConnectionRole) -> Result<()> {
         self.connections
             .authorize(&self.redis.connection_id, user_id, role)
             .await
@@ -50,9 +50,20 @@ impl QueueService {
 
     #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id), err)]
     pub async fn sync_queues(&self, user_id: &str) -> Result<Vec<String>> {
-        self.authorize(user_id, WorkspaceRole::ADMIN).await?;
+        self.connections
+            .authorize_admin(&self.redis.connection_id, user_id)
+            .await?;
+        let _sync_lock_guard = self
+            .connections
+            .acquire_sync_lock(&self.redis.connection_id)?;
+
         tracing::debug!("discovering BullMQ queues");
-        let mut connection = self.redis.pool.get().await.context("Connection failed")?;
+        let mut connection = self
+            .redis
+            .pool
+            .get()
+            .await
+            .map_err(|error| anyhow::anyhow!("Connection failed: {error:#}"))?;
         let pattern = format!("{}:*:meta", self.redis.prefix);
         let mut cursor = 0_u64;
         let mut names = std::collections::HashSet::new();
@@ -90,7 +101,7 @@ impl QueueService {
         &self,
         user_id: &str,
     ) -> Result<Vec<bullastrator_storage::models::Queue>> {
-        self.authorize(user_id, WorkspaceRole::VIEWER).await?;
+        self.authorize(user_id, ConnectionRole::VIEWER).await?;
         self.repository
             .get_all_by_connection(&self.redis.connection_id)
             .await
@@ -103,7 +114,7 @@ impl QueueService {
         should_pause: bool,
         user_id: &str,
     ) -> Result<String> {
-        self.authorize(user_id, WorkspaceRole::EDITOR).await?;
+        self.authorize(user_id, ConnectionRole::EDITOR).await?;
         tracing::info!("updating queue pause state");
 
         let arg = if should_pause { "paused" } else { "resumed" };
@@ -138,7 +149,7 @@ impl QueueService {
         queue_name: &str,
         user_id: &str,
     ) -> Result<QueueDetails> {
-        self.authorize(user_id, WorkspaceRole::VIEWER).await?;
+        self.authorize(user_id, ConnectionRole::VIEWER).await?;
         tracing::debug!("loading queue details");
         let mut redis_conn = self.redis.pool.get().await.context("Connection Failed!")?;
 

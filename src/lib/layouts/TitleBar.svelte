@@ -10,8 +10,8 @@
     import WorkspaceSelector from "workspace/components/WorkspaceSelector.svelte";
     import Brand from "./Brand.svelte";
     import ThemeToggler from "$lib/shared/components/actions/ThemeToggler.svelte";
-    import { globalStore } from "shared/stores/global.svelte";
-    import { Search } from "@lucide/svelte";
+    import AppInfoButton from "$lib/shared/components/actions/AppInfoButton.svelte";
+    import UpdateButton from "components/updater/UpdateButton.svelte";
 
     const currentPlatform = platform();
     const isMacos = currentPlatform === "macos";
@@ -63,26 +63,11 @@
         <WorkspaceSelector />
     </div>
     <QueueSearch />
-    <div
-        class="flex-1 px-3 flex gap-2 text-sm items-center justify-center font-semibold"
-    >
-        <Button
-            variant="ghost"
-            class="bg-background/40 hover:bg-background! h-8 gap-2 px-3 w-[25%] flex justify-between"
-            onclick={() => globalStore.toggleSearchCommand(true)}
-        >
-            <div
-                class="flex justify-start items-center gap-2 text-muted-foreground"
-            >
-                <Search class="h-4 w-4" />
-                <span>Search</span>
-            </div>
-
-            <kbd class="text-xs opacity-60">{globalStore.shortcut("P")}</kbd>
-        </Button>
-    </div>
-    <div class="flex items-center h-full gap-1 px-2">
+    <div class="flex items-center h-full gap-2 px-2">
         <ThemeToggler />
+        <AppInfoButton />
+        <UpdateButton />
+
         {#if !isMacos}
             <div class="h-full flex items-center">
                 <Button

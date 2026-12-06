@@ -7,11 +7,13 @@ pub mod session;
 pub mod settings;
 pub mod tab;
 pub mod user;
-pub mod user_access_connection;
+pub mod user_role;
 pub mod workspace;
 pub mod workspace_members;
 
-pub use connection::{Connection, ConnectionDetails, CreateConnection, UpdateConnection};
+pub use connection::{
+    Connection, ConnectionDetails, ConnectionRole, CreateConnection, UpdateConnection,
+};
 pub use folder::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 pub use folder_queue::FolderQueue;
 pub use queue::{ConnectionWithQueues, Queue};
@@ -20,7 +22,7 @@ pub use session::Session;
 pub use settings::Settings;
 pub use tab::{CreateTab, Tab, UpdateTab};
 pub use user::User;
-pub use user_access_connection::UserAccessConnection;
+pub use user_role::{CreateUserRole, Paginated, RoleEntityOption, UpdateUserRole, UserRole};
 pub use workspace::{CreateWorkspace, UpdateWorkspace, Workspace, WorkspacePermissionError};
 pub use workspace_members::{
     CreateWorkspaceMember, UpdateWorkspaceMember, WorkspaceMember, WorkspaceRole,

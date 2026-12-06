@@ -17,4 +17,28 @@ pub const MIGRATIONS: &[Migration] = &[
         version: "m2026_10_20_02_add_sort_order",
         sql: include_str!("m2026_10_20_02_add_sort_order.sql"),
     },
+    Migration {
+        version: "m2026_11_08_01_add_user_roles",
+        sql: include_str!("m2026_11_08_01_add_user_roles.sql"),
+    },
+    Migration {
+        version: "m2026_11_16_01_add_connection_resource_scopes",
+        sql: include_str!("m2026_11_16_01_add_connection_resource_scopes.sql"),
+    },
+    Migration {
+        version: "m2026_12_06_01_simplify_roles",
+        sql: include_str!("m2026_12_06_01_simplify_roles.sql"),
+    },
+    Migration {
+        version: "m2026_12_06_02_workspace_member_admin_roles",
+        sql: include_str!("m2026_12_06_02_workspace_member_admin_roles.sql"),
+    },
+    Migration {
+        version: "m2026_12_06_03_backfill_global_admin",
+        sql: include_str!("m2026_12_06_03_backfill_global_admin.sql"),
+    },
+    Migration {
+        version: "m2026_12_06_04_user_scoped_tabs",
+        sql: include_str!("m2026_12_06_04_user_scoped_tabs.sql"),
+    },
 ];

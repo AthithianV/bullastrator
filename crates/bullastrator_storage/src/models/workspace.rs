@@ -36,6 +36,9 @@ pub enum WorkspacePermissionError {
     #[error("You are not a member of this workspace")]
     NotMember,
 
+    #[error("You do not have access to this connection")]
+    NoConnectionAccess,
+
     #[error("Insufficient permissions: {required} role required, but you have {actual}")]
     InsufficientRole { required: String, actual: String },
 

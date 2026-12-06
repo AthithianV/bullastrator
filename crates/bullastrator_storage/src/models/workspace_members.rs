@@ -31,22 +31,23 @@ pub struct UpdateWorkspaceMember {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Display)]
 pub enum WorkspaceRole {
-    #[strum(to_string = "OWNER")]
-    OWNER,
-
     #[strum(to_string = "ADMIN")]
     ADMIN,
 
-    #[strum(to_string = "EDITOR")]
-    EDITOR,
-
-    #[strum(to_string = "VIEWER")]
-    VIEWER,
+    #[strum(to_string = "MEMBER")]
+    MEMBER,
 }
 
 impl WorkspaceRole {
     pub fn from_string(role: &str) -> Result<Self, WorkspacePermissionError> {
         role.parse()
+    }
+
+    pub fn level(self) -> u8 {
+        match self {
+            Self::MEMBER => 1,
+            Self::ADMIN => 2,
+        }
     }
 }
 
@@ -55,10 +56,8 @@ impl FromStr for WorkspaceRole {
 
     fn from_str(role: &str) -> Result<Self, WorkspacePermissionError> {
         match role.trim().to_ascii_lowercase().as_str() {
-            "owner" => Some(Self::OWNER),
             "admin" => Some(Self::ADMIN),
-            "editor" => Some(Self::EDITOR),
-            "viewer" => Some(Self::VIEWER),
+            "member" => Some(Self::MEMBER),
             _ => None,
         }
         .ok_or_else(|| WorkspacePermissionError::InvalidRole(role.to_string()))

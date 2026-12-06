@@ -16,6 +16,9 @@
 
     import { useGetJobById, useGetJobLog } from "../hooks/job.hooks.svelte";
     import { useQueueState } from "queue/store/queueContext.svelte";
+    import { useGetAllQueues } from "queue/hooks/queue.hooks";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { runtime } from "shared/runtime";
     import TooltipTrigger from "shared/components/ui/tooltip/tooltip-trigger.svelte";
     import TooltipContent from "shared/components/ui/tooltip/tooltip-content.svelte";
     import Tooltip from "shared/components/ui/tooltip/tooltip.svelte";
@@ -27,6 +30,18 @@
     import Skeleton from "components/ui/skeleton/skeleton.svelte";
 
     const queueState = useQueueState();
+    const session = useGetSession();
+    const queuesQuery = useGetAllQueues();
+    const currentConnection = $derived(
+        queuesQuery.data?.find((conn) => conn.id === queueState.connectionId),
+    );
+    const canEdit = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            (currentConnection !== undefined &&
+                currentConnection.role !== "VIEWER"),
+    );
+
     const selectedJobQuery = useGetJobById();
     const selectedJobLog = useGetJobLog();
     const jobDetails = $derived(
@@ -71,8 +86,9 @@
         >
             <Alert.Title
                 class="flex justify-start items-center gap-2 text-yellow-500"
-                ><TriangleAlertIcon class="h-4 w-4" /> Job Not found</Alert.Title
             >
+                <TriangleAlertIcon class="h-4 w-4" /> Job Not found
+            </Alert.Title>
             <Alert.Description class="relative select text-yellow-200">
                 Job must be moved to a different state.
             </Alert.Description>
@@ -82,7 +98,6 @@
     <div
         class="h-full flex flex-col overflow-auto min-w-0 select-text relative bg-background rounded-md"
     >
-        <InfiniteScanLoader loading={selectedJobQuery.isLoading} />
         <div
             class="px-6 py-2 border-b flex justify-between items-start bg-background"
         >
@@ -97,12 +112,10 @@
                                 <TooltipContent class="p-0">
                                     <div
                                         class={cn(
-                                            "mt-3 p-2 rounded",
-                                            "text-sm text-wrap text-red-500",
-                                            "flex items-center gap-2",
-                                            "bg-red-50 dark:bg-red-950/20",
-                                            "border border-red-100 dark:border-red-900",
-                                            "max-w-[30vw] max-h-500px overflow-auto",
+                                            "p-2 rounded",
+                                            "text-xs text-wrap",
+                                            "flex items-center gap-2 text-red-400",
+                                            "max-w-[30vw] max-h-[40vh] overflow-auto",
                                         )}
                                     >
                                         <span
@@ -170,8 +183,9 @@
                 >
                     <Alert.Title
                         class="flex justify-start items-center gap-2 text-yellow-500"
-                        ><TriangleAlertIcon class="h-4 w-4" /> Job Not found</Alert.Title
                     >
+                        <TriangleAlertIcon class="h-4 w-4" /> Job Not found
+                    </Alert.Title>
                     <Alert.Description class="relative select text-yellow-200">
                         Job must be moved to a different state.
                     </Alert.Description>
@@ -193,20 +207,21 @@
                                 <Tabs.Trigger
                                     value="data"
                                     class="px-4 active:text-primary"
-                                    >Job Data</Tabs.Trigger
                                 >
-                                <Tabs.Trigger value="error" class="px-4"
-                                    >Error Trace</Tabs.Trigger
-                                >
-                                <Tabs.Trigger value="options" class="px-4"
-                                    >Options</Tabs.Trigger
-                                >
-                                <Tabs.Trigger value="logs" class="px-4"
-                                    >Logs</Tabs.Trigger
-                                >
-                                <Tabs.Trigger value="timeline" class="px-4"
-                                    >Timeline</Tabs.Trigger
-                                >
+                                    Job Data
+                                </Tabs.Trigger>
+                                <Tabs.Trigger value="error" class="px-4">
+                                    Error Trace
+                                </Tabs.Trigger>
+                                <Tabs.Trigger value="options" class="px-4">
+                                    Options
+                                </Tabs.Trigger>
+                                <Tabs.Trigger value="logs" class="px-4">
+                                    Logs
+                                </Tabs.Trigger>
+                                <Tabs.Trigger value="timeline" class="px-4">
+                                    Timeline
+                                </Tabs.Trigger>
                             </Tabs.List>
                         </div>
                         <Scroll.Scrollbar orientation="horizontal" />
@@ -222,6 +237,7 @@
                                     null,
                                     2,
                                 )}
+                                {canEdit}
                             />
                         </Tabs.Content>
 
@@ -244,8 +260,9 @@
                                         >
                                             <span
                                                 class="text-muted-foreground w-6 text-right"
-                                                >{i + 1}</span
                                             >
+                                                {i + 1}
+                                            </span>
                                             <span>{log}</span>
                                         </Card>
                                     {/each}

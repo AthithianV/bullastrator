@@ -14,6 +14,31 @@ export interface User {
   name: string;
   email: string;
   image: string | null;
+  role: "USER" | "GLOBAL_ADMIN";
+}
+
+export interface UserRole {
+  id: string;
+  userId: string;
+  entityType: "WORKSPACE" | "CONNECTION";
+  entityId: string;
+  entityName: string;
+  role: string;
+  workspaceId?: string | null;
+  workspaceName?: string | null;
+}
+
+export interface RoleEntityOption {
+  id: string;
+  name: string;
+  workspaceId?: string | null;
+  workspaceName?: string | null;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  nextOffset: number | null;
+  hasMore: boolean;
 }
 
 export interface AuthResponse {
@@ -24,6 +49,7 @@ export interface AuthResponse {
 
 export interface AuthenticatedSession {
   id: string;
+  role: "USER" | "GLOBAL_ADMIN";
 }
 
 export interface LogoutResponse {

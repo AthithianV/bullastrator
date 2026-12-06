@@ -17,21 +17,20 @@ impl WorkspaceRepository {
         Self { pool }
     }
 
-    fn role_level(role: &WorkspaceRole) -> Result<u8, WorkspacePermissionError> {
-        match role {
-            WorkspaceRole::VIEWER => Ok(1),
-            WorkspaceRole::EDITOR => Ok(2),
-            WorkspaceRole::ADMIN => Ok(3),
-            WorkspaceRole::OWNER => Ok(4),
-        }
+    pub async fn is_global_admin(&self, user_id: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND role = 'GLOBAL_ADMIN')",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
-    pub async fn check_permission(
+    pub async fn get_user_role(
         &self,
         workspace_id: &str,
         user_id: &str,
-        required_role: &WorkspaceRole,
-    ) -> Result<(), WorkspacePermissionError> {
+    ) -> Result<Option<WorkspaceRole>, WorkspacePermissionError> {
         let actual_role: Option<String> = sqlx::query_scalar(
             r#"
                 SELECT wm.role
@@ -46,16 +45,30 @@ impl WorkspaceRepository {
         .await
         .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?;
 
-        let Some(actual_role_name) = actual_role else {
+        actual_role
+            .map(|role| WorkspaceRole::from_string(&role))
+            .transpose()
+    }
+
+    pub async fn check_permission(
+        &self,
+        workspace_id: &str,
+        user_id: &str,
+        required_role: &WorkspaceRole,
+    ) -> Result<(), WorkspacePermissionError> {
+        if self
+            .is_global_admin(user_id)
+            .await
+            .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?
+        {
+            return Ok(());
+        }
+
+        let Some(actual_role) = self.get_user_role(workspace_id, user_id).await? else {
             return Err(WorkspacePermissionError::NotMember);
         };
 
-        let actual_role = WorkspaceRole::from_string(&actual_role_name)?;
-
-        let actual_level = Self::role_level(&actual_role)?;
-        let required_level = Self::role_level(required_role)?;
-
-        if actual_level < required_level {
+        if actual_role.level() < required_role.level() {
             return Err(WorkspacePermissionError::InsufficientRole {
                 required: required_role.to_string(),
                 actual: actual_role.to_string(),
@@ -122,7 +135,7 @@ impl WorkspaceRepository {
         )
         .bind(&id)
         .bind(user_id)
-        .bind(WorkspaceRole::OWNER.to_string())
+        .bind(WorkspaceRole::ADMIN.to_string())
         .execute(&self.pool)
         .await?;
 
@@ -132,6 +145,30 @@ impl WorkspaceRepository {
     }
 
     pub async fn get_by_user_id(&self, user_id: &str) -> Result<Vec<Workspace>> {
+        if self.is_global_admin(user_id).await? {
+            return Ok(sqlx::query_as::<_, Workspace>(
+                r#"
+                    SELECT
+                        w.id,
+                        w.user_id as owner_id,
+                        w.name,
+                        w.color,
+                        w.active_tab_id,
+                        w.icon,
+                        w.last_accessed_at,
+                        COALESCE(wm.role, 'ADMIN') as role
+                    FROM workspaces w
+                    LEFT JOIN workspace_members wm
+                        ON wm.workspace_id = w.id
+                       AND wm.user_id = ?
+                    ORDER BY w.last_accessed_at
+                "#,
+            )
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?);
+        }
+
         Ok(sqlx::query_as::<_, Workspace>(
             r#"
                 SELECT
@@ -160,6 +197,12 @@ impl WorkspaceRepository {
     }
 
     pub async fn get_active_workspace(&self, user_id: &str) -> Result<Workspace> {
+        self.get_active_workspace_optional(user_id)
+            .await?
+            .context("Active workspace was not found or is inaccessible")
+    }
+
+    pub async fn get_active_workspace_optional(&self, user_id: &str) -> Result<Option<Workspace>> {
         // 1. Get the user's currently selected workspace.
         let active_workspace_id: Option<String> = sqlx::query_scalar(
             r#"
@@ -173,34 +216,11 @@ impl WorkspaceRepository {
         .await?
         .flatten();
 
-        let workspace_id = active_workspace_id.context("No active workspace selected")?;
+        let Some(workspace_id) = active_workspace_id else {
+            return Ok(None);
+        };
 
-        let workspace = sqlx::query_as::<_, Workspace>(
-            r#"
-            SELECT
-                w.id,
-                w.user_id as owner_id,
-                w.name,
-                w.color,
-                w.active_tab_id,
-                w.icon,
-                w.last_accessed_at,
-                wm.role
-            FROM workspaces w
-            INNER JOIN workspace_members wm
-                ON wm.workspace_id = w.id
-            WHERE w.id = ?
-              AND wm.user_id = ?
-            LIMIT 1
-            "#,
-        )
-        .bind(workspace_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .context("Active workspace was not found or is inaccessible")?;
-
-        Ok(workspace)
+        self.get_by_id(&workspace_id, user_id).await
     }
 
     pub async fn set_active_workspace(
@@ -208,7 +228,6 @@ impl WorkspaceRepository {
         workspace_id: &str,
         user_id: &str,
     ) -> Result<Workspace> {
-        // 5. Save the fallback workspace as the user's active workspace.
         sqlx::query(
             r#"
             UPDATE users
@@ -235,10 +254,37 @@ impl WorkspaceRepository {
 
         self.get_by_id(workspace_id, user_id)
             .await?
-            .context("Created workspace was not found")
+            .context("Workspace was not found")
     }
 
     pub async fn get_by_id(&self, workspace_id: &str, user_id: &str) -> Result<Option<Workspace>> {
+        if self.is_global_admin(user_id).await? {
+            return Ok(sqlx::query_as::<_, Workspace>(
+                r#"
+                    SELECT
+                        w.id,
+                        w.user_id as owner_id,
+                        w.name,
+                        w.color,
+                        w.active_tab_id,
+                        w.icon,
+                        w.last_accessed_at,
+                        COALESCE(wm.role, 'ADMIN') as role
+                    FROM workspaces w
+                    LEFT JOIN workspace_members wm
+                        ON wm.workspace_id = w.id
+                       AND wm.user_id = ?
+                    WHERE w.id = ?
+                    ORDER BY w.last_accessed_at DESC
+                    LIMIT 1
+                "#,
+            )
+            .bind(user_id)
+            .bind(workspace_id)
+            .fetch_optional(&self.pool)
+            .await?);
+        }
+
         Ok(sqlx::query_as::<_, Workspace>(
             r#"
                 SELECT
@@ -297,7 +343,7 @@ impl WorkspaceRepository {
 
         self.get_by_id(workspace_id, user_id)
             .await?
-            .context("Created workspace was not found")
+            .context("Updated workspace was not found")
     }
 
     pub async fn delete(&self, id: &str) -> Result<u64> {
@@ -335,13 +381,25 @@ impl WorkspaceRepository {
     pub async fn get_member(
         &self,
         user_id: &str,
-        connection_id: &str,
+        workspace_id: &str,
     ) -> Result<Option<WorkspaceMember>> {
         Ok(sqlx::query_as::<_, WorkspaceMember>(
-            "SELECT user_id, connection_id, role, created_at FROM workspace_members WHERE user_id = ? AND connection_id = ?",
+            r#"
+                SELECT
+                    wm.user_id,
+                    wm.workspace_id,
+                    wm.role,
+                    u.name,
+                    u.email
+                FROM workspace_members wm
+                INNER JOIN users u
+                    ON u.id = wm.user_id
+                WHERE wm.user_id = ?
+                  AND wm.workspace_id = ?
+            "#,
         )
         .bind(user_id)
-        .bind(connection_id)
+        .bind(workspace_id)
         .fetch_optional(&self.pool)
         .await?)
     }
@@ -371,9 +429,8 @@ impl WorkspaceRepository {
             AND
                 active_workspace_id is NULL",
         )
-        .bind(&data.user_id)
         .bind(&data.workspace_id)
-        .bind(&data.role.to_string())
+        .bind(&data.user_id)
         .execute(&self.pool)
         .await?;
 
@@ -388,10 +445,16 @@ impl WorkspaceRepository {
         workspace_id: &str,
         data: UpdateWorkspaceMember,
     ) -> Result<WorkspaceMember> {
+        let role = data
+            .role
+            .as_deref()
+            .map(WorkspaceRole::from_string)
+            .transpose()?
+            .map(|r| r.to_string());
         let result = sqlx::query(
             "UPDATE workspace_members SET role = COALESCE(?, role) WHERE user_id = ? AND workspace_id = ?",
         )
-        .bind(data.role)
+        .bind(role)
         .bind(user_id)
         .bind(workspace_id)
         .execute(&self.pool)
@@ -405,12 +468,28 @@ impl WorkspaceRepository {
     }
 
     pub async fn remove_member(&self, user_id: &str, workspace_id: &str) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            r#"
+            DELETE FROM user_connection_roles
+            WHERE user_id = ?
+              AND connection_id IN (
+                SELECT id FROM connections WHERE workspace_id = ?
+              )
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await?;
+
         let result =
             sqlx::query("DELETE FROM workspace_members WHERE user_id = ? AND workspace_id = ?")
                 .bind(user_id)
                 .bind(workspace_id)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await?;
+        tx.commit().await?;
         if result.rows_affected() == 0 {
             bail!("Workspace member was not found")
         }
