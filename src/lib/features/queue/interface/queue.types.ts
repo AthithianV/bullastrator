@@ -5,6 +5,8 @@ export interface ConnectionWithQueue {
   id: string;
   name: string;
   color: string;
+  isSyncing?: boolean;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
   queues: ReadQueueModel[];
 }
 

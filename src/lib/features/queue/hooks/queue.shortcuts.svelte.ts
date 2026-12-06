@@ -5,6 +5,7 @@ type QueueShortcutOptions = {
   toolbar: () => HTMLElement | null;
   hasSelection: () => boolean;
   hasJobsInState: () => boolean;
+  canEdit?: () => boolean;
   onPromoteSelected: () => void;
   onPromoteAll: () => void;
   onRetrySelected: () => void;
@@ -40,17 +41,22 @@ export function useQueueShortcuts(options: QueueShortcutOptions) {
 
     const modifier = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
+    const isEditable = options.canEdit ? options.canEdit() : true;
 
     if (modifier && key === "n" && !event.shiftKey) {
+      if (!isEditable) return;
       event.preventDefault();
       click("new-job");
     } else if (modifier && key === "t" && !event.shiftKey && !event.altKey) {
+      if (!isEditable) return;
       event.preventDefault();
       if (options.hasSelection()) options.onPromoteSelected();
     } else if (modifier && key === "t" && event.shiftKey) {
+      if (!isEditable) return;
       event.preventDefault();
       if (options.hasJobsInState()) options.onPromoteAll();
     } else if (modifier && key === "z") {
+      if (!isEditable) return;
       event.preventDefault();
       if (event.shiftKey) {
         if (options.hasJobsInState()) options.onRetryAll();
@@ -61,6 +67,7 @@ export function useQueueShortcuts(options: QueueShortcutOptions) {
       !modifier &&
       (event.key === "Delete" || event.key === "Backspace")
     ) {
+      if (!isEditable) return;
       event.preventDefault();
       if (event.shiftKey) {
         if (options.hasJobsInState()) options.onDeleteAll();
@@ -78,6 +85,7 @@ export function useQueueShortcuts(options: QueueShortcutOptions) {
       event.preventDefault();
       options.onRefresh();
     } else if (event.ctrlKey && !event.metaKey && key === "u") {
+      if (!isEditable) return;
       event.preventDefault();
       options.onPause();
     }

@@ -1,0 +1,5 @@
+- User Management Testing
+- Test Desktop and Release Desktop
+- Web Frontend should be servd From Rust Backend
+- Bullastrator CLI
+- Bullastrator Docs

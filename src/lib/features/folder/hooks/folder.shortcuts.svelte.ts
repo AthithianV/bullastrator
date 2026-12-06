@@ -4,6 +4,7 @@ import { tabStore } from "tabs/store/tabStore.svelte";
 type FolderShortcutOptions = {
     tabId: () => string;
     isAllQueuesFolder: () => boolean;
+    canEdit?: () => boolean;
     folderContainer: () => HTMLDivElement | null;
     searchInput: () => HTMLInputElement | null;
     onSearch: () => void;
@@ -87,11 +88,12 @@ export function useFolderShortcuts(options: FolderShortcutOptions) {
                     queueMicrotask(() => options.searchInput()?.focus());
                     return;
                 case "e":
+                    if (options.canEdit && !options.canEdit()) return;
                     if (!options.isAllQueuesFolder()) {
                         event.preventDefault();
                         options.onEdit();
                     } else {
-                      toast.warning("Cannot edit all Queue View!")
+                        toast.warning("Cannot edit all Queue View!");
                     }
                     return;
                 case "r":

@@ -15,6 +15,8 @@ pub struct ConnectionWithQueues {
     pub id: String,
     pub workspace_id: String,
     pub name: String,
+    pub is_syncing: bool,
+    pub role: String,
     pub color: Option<String>,
     pub label: Option<String>,
     pub queues: Vec<Queue>,

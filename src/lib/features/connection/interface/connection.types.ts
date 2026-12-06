@@ -9,6 +9,7 @@ export interface ReadConnection {
   createdAt: string;
   bullmqPrefix: string;
   isTlsEnabled?: boolean;
+  isSyncing?: boolean;
 
   color?: string;
   label?: string;

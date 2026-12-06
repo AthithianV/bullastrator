@@ -48,6 +48,8 @@ pub struct Connection {
     pub workspace_id: String,
     pub name: String,
     pub last_synced_at: Option<NaiveDateTime>,
+    #[sqlx(default)]
+    pub is_syncing: bool,
     pub color: Option<String>,
     pub label: Option<String>,
 }
@@ -63,6 +65,8 @@ pub struct ConnectionDetails {
     pub username: Option<String>,
     pub db: Option<i32>,
     pub is_tls_enabled: bool,
+    #[sqlx(default)]
+    pub is_syncing: bool,
     pub bullmq_prefix: Option<String>,
     pub color: Option<String>,
     pub label: Option<String>,

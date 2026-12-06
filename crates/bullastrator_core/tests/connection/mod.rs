@@ -219,10 +219,10 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
     let viewer_connections = ctx.connections.list(&viewer.id).await.unwrap();
     assert_eq!(viewer_connections.len(), 1);
     assert_eq!(viewer_connections[0].id, conn_granted.id);
-    assert_eq!(
-        ctx.connections.list_queues(&viewer.id).await.unwrap().len(),
-        1
-    );
+    let viewer_queues = ctx.connections.list_queues(&viewer.id).await.unwrap();
+    assert_eq!(viewer_queues.len(), 1);
+    assert_eq!(viewer_queues[0].role, "VIEWER");
+    assert!(!viewer_queues[0].is_syncing);
 
     assert!(
         ctx.connections
@@ -281,6 +281,14 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
         .unwrap();
     ctx.workspaces.select(&ws.id, &editor.id).await.unwrap();
 
+    let editor_queues = ctx.connections.list_queues(&editor.id).await.unwrap();
+    assert_eq!(editor_queues.len(), 1);
+    assert_eq!(editor_queues[0].role, "EDITOR");
+
+    let admin_queues = ctx.connections.list_queues(&global_admin.id).await.unwrap();
+    assert_eq!(admin_queues.len(), 2);
+    assert!(admin_queues.iter().all(|q| q.role == "ADMIN"));
+
     ctx.connections
         .authorize(&conn_granted.id, &editor.id, ConnectionRole::EDITOR)
         .await
@@ -303,4 +311,62 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
         .await
         .unwrap();
     assert_eq!(renamed.title, "Renamed by Connection Editor");
+}
+
+#[tokio::test]
+async fn connection_sync_lock_blocks_concurrent_acquire_until_released() {
+    let ctx = setup().await;
+
+    let admin = ctx
+        .users
+        .register("Global Admin", "admin@example.com", "hash")
+        .await
+        .unwrap();
+    let ws = ctx
+        .workspaces
+        .create(
+            &admin.id,
+            CreateWorkspace {
+                name: "Sync Workspace".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+    ctx.workspaces.select(&ws.id, &admin.id).await.unwrap();
+    let conn = ctx
+        .connections
+        .create(&admin.id, sample_connection("redis-sync"))
+        .await
+        .unwrap();
+    assert!(!conn.is_syncing);
+
+    let cloned = ctx.connections.clone();
+    let guard = ctx.connections.acquire_sync_lock(&conn.id).unwrap();
+    assert!(cloned.acquire_sync_lock(&conn.id).is_err());
+
+    let details = ctx
+        .connections
+        .get(&conn.id, &admin.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(details.is_syncing);
+    let list = ctx.connections.list(&admin.id).await.unwrap();
+    assert!(list[0].is_syncing);
+    let queues = ctx.connections.list_queues(&admin.id).await.unwrap();
+    assert!(queues[0].is_syncing);
+
+    drop(guard);
+    let guard2 = cloned.acquire_sync_lock(&conn.id).unwrap();
+    drop(guard2);
+
+    let details_after = ctx
+        .connections
+        .get(&conn.id, &admin.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!details_after.is_syncing);
 }

@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, bail};
 use semver::Version;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -17,10 +19,24 @@ use crate::{
     utils::crypto::encrypt_password,
 };
 
+pub struct SyncLockGuard {
+    syncing_connections: Arc<Mutex<HashSet<String>>>,
+    connection_id: String,
+}
+
+impl Drop for SyncLockGuard {
+    fn drop(&mut self) {
+        if let Ok(mut syncing) = self.syncing_connections.lock() {
+            syncing.remove(&self.connection_id);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ConnectionService {
     repository: ConnectionRepository,
     workspaces: WorkspaceService,
+    syncing_connections: Arc<Mutex<HashSet<String>>>,
 }
 
 impl ConnectionService {
@@ -28,7 +44,37 @@ impl ConnectionService {
         Self {
             repository,
             workspaces,
+            syncing_connections: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    fn is_connection_syncing(&self, connection_id: &str) -> bool {
+        self.syncing_connections
+            .lock()
+            .map(|syncing| syncing.contains(connection_id))
+            .unwrap_or(false)
+    }
+
+    fn syncing_snapshot(&self) -> HashSet<String> {
+        self.syncing_connections
+            .lock()
+            .map(|syncing| syncing.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn acquire_sync_lock(&self, connection_id: &str) -> Result<SyncLockGuard> {
+        let acquired = self
+            .syncing_connections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Sync lock state was poisoned"))?
+            .insert(connection_id.to_string());
+        if !acquired {
+            bail!("Connection is already syncing");
+        }
+        Ok(SyncLockGuard {
+            syncing_connections: Arc::clone(&self.syncing_connections),
+            connection_id: connection_id.to_string(),
+        })
     }
 
     async fn active_workspace(&self, user_id: &str) -> Result<String> {
@@ -41,7 +87,7 @@ impl ConnectionService {
         user_id: &str,
     ) -> Result<(String, Connection)> {
         let workspace_id = self.active_workspace(user_id).await?;
-        let connection = self
+        let mut connection = self
             .repository
             .get_by_id(connection_id)
             .await?
@@ -49,6 +95,7 @@ impl ConnectionService {
         if connection.workspace_id != workspace_id {
             bail!("Connection does not belong to the active workspace");
         }
+        connection.is_syncing = self.is_connection_syncing(&connection.id);
         Ok((workspace_id, connection))
     }
 
@@ -173,30 +220,40 @@ impl ConnectionService {
 
     pub async fn list(&self, user_id: &str) -> Result<Vec<Connection>> {
         let workspace_id = self.active_workspace(user_id).await?;
-        if self
+        let mut connections = if self
             .has_all_connections_access(&workspace_id, user_id)
             .await?
         {
-            self.repository.get_all(&workspace_id).await
+            self.repository.get_all(&workspace_id).await?
         } else {
             self.repository
                 .get_all_for_user(&workspace_id, user_id)
-                .await
+                .await?
+        };
+        let syncing = self.syncing_snapshot();
+        for connection in &mut connections {
+            connection.is_syncing = syncing.contains(&connection.id);
         }
+        Ok(connections)
     }
 
     pub async fn list_queues(&self, user_id: &str) -> Result<Vec<ConnectionWithQueues>> {
         let workspace_id = self.active_workspace(user_id).await?;
-        if self
+        let mut connections = if self
             .has_all_connections_access(&workspace_id, user_id)
             .await?
         {
-            self.repository.get_all_queues(&workspace_id).await
+            self.repository.get_all_queues(&workspace_id).await?
         } else {
             self.repository
                 .get_all_queues_for_user(&workspace_id, user_id)
-                .await
+                .await?
+        };
+        let syncing = self.syncing_snapshot();
+        for connection in &mut connections {
+            connection.is_syncing = syncing.contains(&connection.id);
         }
+        Ok(connections)
     }
 
     pub async fn get(
@@ -208,7 +265,13 @@ impl ConnectionService {
             .authorize(connection_id, user_id, ConnectionRole::VIEWER)
             .await
         {
-            Ok(_) => self.repository.get_details_by_id(connection_id).await,
+            Ok(_) => {
+                let mut details = self.repository.get_details_by_id(connection_id).await?;
+                if let Some(details) = &mut details {
+                    details.is_syncing = self.is_connection_syncing(&details.id);
+                }
+                Ok(details)
+            }
             Err(error) if error.to_string() == "Connection not found" => Ok(None),
             Err(error) => Err(error),
         }
@@ -225,12 +288,18 @@ impl ConnectionService {
         if request.password.is_some() {
             request.password = encrypt_password(request.password)?;
         }
-        self.repository.update(connection_id, request).await
+        let mut updated = self.repository.update(connection_id, request).await?;
+        updated.is_syncing = self.is_connection_syncing(&updated.id);
+        Ok(updated)
     }
 
     pub async fn delete(&self, connection_id: &str, user_id: &str) -> Result<u64> {
         self.authorize_admin(connection_id, user_id).await?;
-        self.repository.delete(connection_id).await
+        let deleted = self.repository.delete(connection_id).await?;
+        if let Ok(mut syncing) = self.syncing_connections.lock() {
+            syncing.remove(connection_id);
+        }
+        Ok(deleted)
     }
 }
 

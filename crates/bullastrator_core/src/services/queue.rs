@@ -53,6 +53,10 @@ impl QueueService {
         self.connections
             .authorize_admin(&self.redis.connection_id, user_id)
             .await?;
+        let _sync_lock_guard = self
+            .connections
+            .acquire_sync_lock(&self.redis.connection_id)?;
+
         tracing::debug!("discovering BullMQ queues");
         let mut connection = self
             .redis

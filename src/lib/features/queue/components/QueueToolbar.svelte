@@ -21,6 +21,7 @@
         useRetryJob,
     } from "job/hooks/job.hooks.svelte";
     import {
+        useGetAllQueues,
         useGetQueuesDetails,
         usePauseQueue,
     } from "queue/hooks/queue.hooks";
@@ -36,8 +37,21 @@
     import Tooltip from "ui/tooltip/tooltip.svelte";
     import { useQueueShortcuts } from "../hooks/queue.shortcuts.svelte";
     import { globalStore } from "shared/stores/global.svelte";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { runtime } from "shared/runtime";
 
     let queueState = useQueueState();
+    const session = useGetSession();
+    const queuesQuery = useGetAllQueues();
+    const currentConnection = $derived(
+        queuesQuery.data?.find((conn) => conn.id === queueState.connectionId),
+    );
+    const canEdit = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            (currentConnection !== undefined &&
+                currentConnection.role !== "VIEWER"),
+    );
 
     const { mutateAsync: retryJob, isPending: isRetrying } = useRetryJob();
     const { mutateAsync: promoteJobs, isPending: isPromoting } =
@@ -62,16 +76,20 @@
         toolbar: () => toolbarElement,
         hasSelection: () => hasSelection,
         hasJobsInState: () => hasJobsInState,
+        canEdit: () => canEdit,
         onPromoteSelected: () => {
-            if (queueState.currentStatus === "delayed") void promoteJobs(false);
+            if (canEdit && queueState.currentStatus === "delayed")
+                void promoteJobs(false);
         },
         onPromoteAll: () => {
-            if (queueState.currentStatus === "delayed") void promoteJobs(true);
+            if (canEdit && queueState.currentStatus === "delayed")
+                void promoteJobs(true);
         },
         onRetrySelected: () => {
             if (
-                queueState.currentStatus === "failed" ||
-                queueState.currentStatus === "completed"
+                canEdit &&
+                (queueState.currentStatus === "failed" ||
+                    queueState.currentStatus === "completed")
             ) {
                 void retryJob({
                     strategy: "ToBack",
@@ -82,8 +100,9 @@
         },
         onRetryAll: () => {
             if (
-                queueState.currentStatus === "failed" ||
-                queueState.currentStatus === "completed"
+                canEdit &&
+                (queueState.currentStatus === "failed" ||
+                    queueState.currentStatus === "completed")
             ) {
                 void retryJob({
                     strategy: "ToBack",
@@ -93,14 +112,20 @@
             }
         },
         onDeleteSelected: () => {
-            if (queueState.currentStatus !== "active") void deleteJobs(false);
+            if (canEdit && queueState.currentStatus !== "active")
+                void deleteJobs(false);
         },
         onDeleteAll: () => {
-            if (queueState.currentStatus !== "active") void deleteJobs(true);
+            if (canEdit && queueState.currentStatus !== "active")
+                void deleteJobs(true);
         },
         onRefresh: () => void refetchJobQuery(),
         onPause: () => {
-            if (queueDetailsQuery.data && !pauseQueueQuery.isPending) {
+            if (
+                canEdit &&
+                queueDetailsQuery.data &&
+                !pauseQueueQuery.isPending
+            ) {
                 void pauseQueueQuery.mutateAsync(
                     !queueDetailsQuery.data.isPaused,
                 );
@@ -116,141 +141,153 @@
     >
         <!-- LEFT ACTIONS: ADD, PROMOTE, RETRY, DELETE -->
         <div class="flex gap-1">
-            <JobForm />
+            {#if canEdit}
+                <JobForm />
 
-            {#if queueState.currentStatus === "delayed"}
-                <JobActionButton
-                    icon={ArrowBigUpDash}
-                    isLoading={isPromoting}
-                    isDisabled={!hasSelection}
-                    isDropdownDisabled={!hasJobsInState}
-                    onclick={() => promoteJobs(false)}
-                    title="Promote selected jobs"
-                    shortcut={globalStore.shortcut("T")}
-                >
-                    {#snippet menuContent()}
-                        <DropdownMenu.Item
-                            onclick={() => promoteJobs(false)}
-                            disabled={!hasSelection}
-                        >
-                            <ArrowBigUpDash class="mr-2 h-4" />
-                            <span>Promote Selected</span>
-                            <kbd class="ml-auto font-mono text-xs opacity-70"
-                                >{globalStore.shortcut("T")}</kbd
+                {#if queueState.currentStatus === "delayed"}
+                    <JobActionButton
+                        icon={ArrowBigUpDash}
+                        isLoading={isPromoting}
+                        isDisabled={!hasSelection}
+                        isDropdownDisabled={!hasJobsInState}
+                        onclick={() => promoteJobs(false)}
+                        title="Promote selected jobs"
+                        shortcut={globalStore.shortcut("T")}
+                    >
+                        {#snippet menuContent()}
+                            <DropdownMenu.Item
+                                onclick={() => promoteJobs(false)}
+                                disabled={!hasSelection}
                             >
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item
-                            onclick={() => promoteJobs(true)}
-                            disabled={!hasJobsInState}
-                        >
-                            <Asterisk class="mr-2 h-4" />
-                            <span>Promote All</span>
-                            <kbd class="ml-auto font-mono text-xs opacity-70"
-                                >{globalStore.shortcut("T", true, true)}</kbd
+                                <ArrowBigUpDash class="mr-2 h-4" />
+                                <span>Promote Selected</span>
+                                <kbd
+                                    class="ml-auto font-mono text-xs opacity-70"
+                                >
+                                    {globalStore.shortcut("T")}
+                                </kbd>
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.Item
+                                onclick={() => promoteJobs(true)}
+                                disabled={!hasJobsInState}
                             >
-                        </DropdownMenu.Item>
-                    {/snippet}
-                </JobActionButton>
-            {/if}
+                                <Asterisk class="mr-2 h-4" />
+                                <span>Promote All</span>
+                                <kbd
+                                    class="ml-auto font-mono text-xs opacity-70"
+                                >
+                                    {globalStore.shortcut("T", true, true)}
+                                </kbd>
+                            </DropdownMenu.Item>
+                        {/snippet}
+                    </JobActionButton>
+                {/if}
 
-            {#if queueState.currentStatus === "failed" || queueState.currentStatus === "completed"}
-                <JobActionButton
-                    icon={RotateCcw}
-                    isLoading={isRetrying}
-                    isDisabled={!hasSelection}
-                    isDropdownDisabled={!hasJobsInState}
-                    onclick={() =>
-                        retryJob({
-                            strategy: "ToBack",
-                            isAll: false,
-                            retryJobStatus: queueState.currentStatus,
-                        })}
-                    title="Retry selected jobs"
-                    shortcut={globalStore.shortcut("Z")}
-                >
-                    {#snippet menuContent()}
-                        <DropdownMenu.Item
-                            onclick={() =>
-                                retryJob({
-                                    strategy: "ToBack",
-                                    isAll: false,
-                                    retryJobStatus: queueState.currentStatus,
-                                })}
-                            class="flex justify-between items-center"
-                            disabled={!hasSelection}
-                        >
-                            <div class="flex items-center gap-2">
-                                <RotateCcw class="h-4" />
-                                <span>Retry Selected</span>
-                            </div>
-                            <kbd class="text-xs opacity-70"
-                                >{globalStore.shortcut("Z")}</kbd
+                {#if queueState.currentStatus === "failed" || queueState.currentStatus === "completed"}
+                    <JobActionButton
+                        icon={RotateCcw}
+                        isLoading={isRetrying}
+                        isDisabled={!hasSelection}
+                        isDropdownDisabled={!hasJobsInState}
+                        onclick={() =>
+                            retryJob({
+                                strategy: "ToBack",
+                                isAll: false,
+                                retryJobStatus: queueState.currentStatus,
+                            })}
+                        title="Retry selected jobs"
+                        shortcut={globalStore.shortcut("Z")}
+                    >
+                        {#snippet menuContent()}
+                            <DropdownMenu.Item
+                                onclick={() =>
+                                    retryJob({
+                                        strategy: "ToBack",
+                                        isAll: false,
+                                        retryJobStatus:
+                                            queueState.currentStatus,
+                                    })}
+                                class="flex justify-between items-center"
+                                disabled={!hasSelection}
                             >
-                        </DropdownMenu.Item>
+                                <div class="flex items-center gap-2">
+                                    <RotateCcw class="h-4" />
+                                    <span>Retry Selected</span>
+                                </div>
+                                <kbd class="text-xs opacity-70">
+                                    {globalStore.shortcut("Z")}
+                                </kbd>
+                            </DropdownMenu.Item>
 
-                        <DropdownMenu.Separator />
+                            <DropdownMenu.Separator />
 
-                        <DropdownMenu.Item
-                            onclick={() =>
-                                retryJob({
-                                    strategy: "ToBack",
-                                    isAll: true,
-                                    retryJobStatus: queueState.currentStatus,
-                                })}
-                            disabled={!hasJobsInState}
-                            class="flex justify-between items-center"
-                        >
-                            <div class="flex items-center gap-2">
-                                <Asterisk
-                                    class="mr-2 h-4 w-4 fill-orange-500/20"
-                                />
-                                <span class="font-medium">Retry All</span>
-                            </div>
-                            <kbd class="text-xs opacity-70"
-                                >{globalStore.shortcut("Z", true)}</kbd
+                            <DropdownMenu.Item
+                                onclick={() =>
+                                    retryJob({
+                                        strategy: "ToBack",
+                                        isAll: true,
+                                        retryJobStatus:
+                                            queueState.currentStatus,
+                                    })}
+                                disabled={!hasJobsInState}
+                                class="flex justify-between items-center"
                             >
-                        </DropdownMenu.Item>
-                    {/snippet}
-                </JobActionButton>
-            {/if}
+                                <div class="flex items-center gap-2">
+                                    <Asterisk
+                                        class="mr-2 h-4 w-4 fill-orange-500/20"
+                                    />
+                                    <span class="font-medium">Retry All</span>
+                                </div>
+                                <kbd class="text-xs opacity-70">
+                                    {globalStore.shortcut("Z", true)}
+                                </kbd>
+                            </DropdownMenu.Item>
+                        {/snippet}
+                    </JobActionButton>
+                {/if}
 
-            {#if queueState.currentStatus !== "active"}
-                <JobActionButton
-                    icon={Trash2}
-                    isLoading={isDeleting}
-                    isDisabled={!hasSelection}
-                    isDropdownDisabled={!hasJobsInState}
-                    onclick={() => deleteJobs(false)}
-                    title="Delete selected jobs"
-                    shortcut={"Del"}
-                    class="text-red-500 hover:text-red-600"
-                >
-                    {#snippet menuContent()}
-                        <DropdownMenu.Item
-                            onclick={() => deleteJobs(false)}
-                            disabled={!hasSelection}
-                        >
-                            <Trash2 class="h-4 w-4 text-red-500" />
-                            <span
-                                >Delete Selected ({queueState.active
-                                    .selectedJobIds.length})</span
+                {#if queueState.currentStatus !== "active"}
+                    <JobActionButton
+                        icon={Trash2}
+                        isLoading={isDeleting}
+                        isDisabled={!hasSelection}
+                        isDropdownDisabled={!hasJobsInState}
+                        onclick={() => deleteJobs(false)}
+                        title="Delete selected jobs"
+                        shortcut={"Del"}
+                        class="text-red-500 hover:text-red-600"
+                    >
+                        {#snippet menuContent()}
+                            <DropdownMenu.Item
+                                onclick={() => deleteJobs(false)}
+                                disabled={!hasSelection}
                             >
-                            <kbd class="text-xs opacity-70">{"Del"}</kbd>
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item
-                            onclick={() => deleteJobs(true)}
-                            class="flex justify-between"
-                        >
-                            <Shredder class="text-red-500 h-4 w-4" />
-                            <span>Delete All ({allJobInSelectedState})</span>
-                            <kbd class="ml-auto font-mono text-xs opacity-70"
-                                >{"Shift + Del"}</kbd
+                                <Trash2 class="h-4 w-4 text-red-500" />
+                                <span>
+                                    Delete Selected ({queueState.active
+                                        .selectedJobIds.length})
+                                </span>
+                                <kbd class="text-xs opacity-70">{"Del"}</kbd>
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.Item
+                                onclick={() => deleteJobs(true)}
+                                class="flex justify-between"
                             >
-                        </DropdownMenu.Item>
-                    {/snippet}
-                </JobActionButton>
+                                <Shredder class="text-red-500 h-4 w-4" />
+                                <span>
+                                    Delete All ({allJobInSelectedState})
+                                </span>
+                                <kbd
+                                    class="ml-auto font-mono text-xs opacity-70"
+                                >
+                                    {"Shift + Del"}
+                                </kbd>
+                            </DropdownMenu.Item>
+                        {/snippet}
+                    </JobActionButton>
+                {/if}
             {/if}
         </div>
 
@@ -282,41 +319,43 @@
                         </kbd>
                     </TooltipContent>
                 </Tooltip>
-                <Tooltip>
-                    <TooltipTrigger>
-                        <Button
-                            variant="ghost"
-                            class={cn(
-                                " py-2 px-3! cursor-pointer rounded-sm",
-                                "bg-accent hover:text-primary shadow border hover:bg-card!",
-                            )}
-                            size="default"
-                            disabled={queueDetailsQuery.isFetching ||
-                                pauseQueueQuery.isPending}
-                            onclick={() =>
-                                queueDetailsQuery.data &&
-                                pauseQueueQuery.mutateAsync(
-                                    !queueDetailsQuery.data.isPaused,
+                {#if canEdit}
+                    <Tooltip>
+                        <TooltipTrigger>
+                            <Button
+                                variant="ghost"
+                                class={cn(
+                                    " py-2 px-3! cursor-pointer rounded-sm",
+                                    "bg-accent hover:text-primary shadow border hover:bg-card!",
                                 )}
-                        >
-                            {#if pauseQueueQuery.isPending}
-                                <Spinner />
-                            {:else if queueDetailsQuery.data?.isPaused}
-                                <Play fill="currentColor" />
-                            {:else}
-                                <Pause fill="currentColor" />
-                            {/if}
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                        Pause/Resume Queue Globally
-                        <kbd
-                            class="ml-2 rounded border border-border/50 px-1.5 py-0.5 font-mono text-[10px]"
-                        >
-                            Ctrl + U
-                        </kbd>
-                    </TooltipContent>
-                </Tooltip>
+                                size="default"
+                                disabled={queueDetailsQuery.isFetching ||
+                                    pauseQueueQuery.isPending}
+                                onclick={() =>
+                                    queueDetailsQuery.data &&
+                                    pauseQueueQuery.mutateAsync(
+                                        !queueDetailsQuery.data.isPaused,
+                                    )}
+                            >
+                                {#if pauseQueueQuery.isPending}
+                                    <Spinner />
+                                {:else if queueDetailsQuery.data?.isPaused}
+                                    <Play fill="currentColor" />
+                                {:else}
+                                    <Pause fill="currentColor" />
+                                {/if}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            Pause/Resume Queue Globally
+                            <kbd
+                                class="ml-2 rounded border border-border/50 px-1.5 py-0.5 font-mono text-[10px]"
+                            >
+                                Ctrl + U
+                            </kbd>
+                        </TooltipContent>
+                    </Tooltip>
+                {/if}
             </ButtonGroup.Root>
         </div>
     </div>

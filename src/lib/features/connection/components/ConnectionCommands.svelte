@@ -7,6 +7,7 @@
     import { useDeleteConnection } from "connection/hooks/connection.hooks";
     import type { ConnectionWithQueue } from "queue/interface/queue.types";
     import { explorerStore } from "$lib/features/explorer/store/explorer.svelte";
+    import { queueStore } from "queue/store/queueStore.svelte";
     import { cn } from "tailwind-variants";
 
     const { mutateAsync: syncQuery } = useSyncAllQueues();
@@ -18,6 +19,11 @@
     }: { connection: ConnectionWithQueue; className: string } = $props();
     const dropdownId = $derived(`connection-${connection.id}`);
     let updateDialogOpen = $state(false);
+    const isConnectionSyncing = $derived(
+        Boolean(connection.isSyncing) ||
+            (queueStore.isSyncing &&
+                queueStore.connectionOnSync === connection.id),
+    );
 
     function handleDropdownChange(open: boolean) {
         if (open) {
@@ -29,6 +35,7 @@
 
     async function refetch(e: Event, connectionId: string) {
         e.stopPropagation();
+        if (isConnectionSyncing) return;
         await syncQuery(connectionId);
     }
 
@@ -68,9 +75,14 @@
                 <Pencil class="h-4 w-4" />
                 Update Connection
             </DropdownMenu.Item>
-            <DropdownMenu.Item onclick={(e) => refetch(e, connection.id)}>
-                <RefreshCcw class="h-4 w-4" />
-                Refresh Connection
+            <DropdownMenu.Item
+                disabled={isConnectionSyncing}
+                onclick={(e) => refetch(e, connection.id)}
+            >
+                <RefreshCcw
+                    class={cn("h-4 w-4", isConnectionSyncing && "animate-spin")}
+                />
+                {isConnectionSyncing ? "Syncing..." : "Refresh Connection"}
             </DropdownMenu.Item>
             <DropdownMenu.Item
                 variant="destructive"

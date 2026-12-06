@@ -16,11 +16,22 @@
     import FolderCommands from "./FolderCommands.svelte";
     import CreateEditFolder from "./CreateEditFolder.svelte";
     import { explorerStore } from "$lib/features/explorer/store/explorer.svelte";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
+    import { runtime } from "shared/runtime";
 
     const { connectionId } = $props();
     const folderQuery = useGetAllFolders(() => connectionId);
     const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: reorderFolders } = useReorderFolders();
+
+    const session = useGetSession();
+    const activeWorkspace = useGetActiveWorkspace();
+    const isWorkspaceAdmin = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            activeWorkspace.data?.role === "ADMIN",
+    );
 
     const folders = $derived(folderQuery.data ?? []);
     const defaultFolder = $derived(
@@ -31,6 +42,7 @@
     );
 
     function handleDndConsider(event: CustomEvent) {
+        if (!isWorkspaceAdmin) return;
         const reorderedFolders = event.detail.items;
         folderQuery.data = defaultFolder
             ? [defaultFolder, ...reorderedFolders]
@@ -38,6 +50,7 @@
     }
 
     function handleDndFinalize(event: CustomEvent) {
+        if (!isWorkspaceAdmin) return;
         handleDndConsider(event);
         void reorderFolders({
             connectionId,
@@ -63,55 +76,53 @@
 </script>
 
 {#snippet folderItem(folder: (typeof folders)[number])}
-        <Accordion.Item
-            value={folder.id.toString()}
-            class="border-b-0 last:border-b-0"
-        >
-            {#if explorerStore.renameFolderId === folder.id}
-                <CreateEditFolder
-                    connectionId={folder.connectionId}
-                    folderId={folder.id}
-                    folderName={folder.title}
-                />
-            {:else}
-                <FolderCommands {folder} />
-            {/if}
-            <Accordion.Content class="pl-0">
-                <ul class="flex flex-col gap-0">
-                    {#if folder.queues && folder.queues.length > 0}
-                        {#each folder.queues as queue (queue)}
-                            <li
-                                class="w-full flex justify-between items-center"
-                            >
-                                <Button
-                                    class={cn(
-                                        "flex gap-2 items-center",
-                                        "has-[>svg]:ps-12 py-2 h-fit bg-transparent text-foreground w-full text-start justify-start",
-                                        "cursor-pointer  rounded-[2px]",
-                                        queueStore.makeActive(queue.id),
+    <Accordion.Item
+        value={folder.id.toString()}
+        class="border-b-0 last:border-b-0"
+    >
+        {#if isWorkspaceAdmin && explorerStore.renameFolderId === folder.id}
+            <CreateEditFolder
+                connectionId={folder.connectionId}
+                folderId={folder.id}
+                folderName={folder.title}
+            />
+        {:else}
+            <FolderCommands {folder} />
+        {/if}
+        <Accordion.Content class="pl-0">
+            <ul class="flex flex-col gap-0">
+                {#if folder.queues && folder.queues.length > 0}
+                    {#each folder.queues as queue (queue)}
+                        <li class="w-full flex justify-between items-center">
+                            <Button
+                                class={cn(
+                                    "flex gap-2 items-center",
+                                    "has-[>svg]:ps-12 py-2 h-fit bg-transparent text-foreground w-full text-start justify-start",
+                                    "cursor-pointer  rounded-[2px]",
+                                    queueStore.makeActive(queue.id),
+                                )}
+                                onclick={() =>
+                                    handleClickOnQueue(
+                                        queue.id,
+                                        queue.queueName,
+                                        queue.connectionId,
                                     )}
-                                    onclick={() =>
-                                        handleClickOnQueue(
-                                            queue.id,
-                                            queue.queueName,
-                                            queue.connectionId,
-                                        )}
-                                >
-                                    <Workflow class={cn("w-4 h-4")} />
-                                    <span>{queue.queueName}</span>
-                                </Button>
-                            </li>
-                        {/each}
-                    {:else}
-                        <div
-                            class="text-xs text-center font-semibold text-muted-forground p-2"
-                        >
-                            No queues found
-                        </div>
-                    {/if}
-                </ul>
-            </Accordion.Content>
-        </Accordion.Item>
+                            >
+                                <Workflow class={cn("w-4 h-4")} />
+                                <span>{queue.queueName}</span>
+                            </Button>
+                        </li>
+                    {/each}
+                {:else}
+                    <div
+                        class="text-xs text-center font-semibold text-muted-forground p-2"
+                    >
+                        No queues found
+                    </div>
+                {/if}
+            </ul>
+        </Accordion.Content>
+    </Accordion.Item>
 {/snippet}
 
 <Accordion.Root class="w-full" type="multiple">
@@ -121,6 +132,8 @@
     <div
         use:dndzone={{
             items: reorderableFolders,
+            dragDisabled: !isWorkspaceAdmin,
+            dropFromOthersDisabled: !isWorkspaceAdmin,
             dropTargetStyle: { outline: "none" },
         }}
         onconsider={handleDndConsider}

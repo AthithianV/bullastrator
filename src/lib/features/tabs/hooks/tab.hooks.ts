@@ -66,9 +66,7 @@ export const useCreateTab = () => {
 
   return createMutation(() => ({
     mutationFn: (data: CreateTabModel) =>
-      invokeWrapper<ReadTabModel>("create_tab", { data }, {
-        shouldToast: true
-      }),
+      invokeWrapper<ReadTabModel>("create_tab", { data }),
     onSuccess: (updatedTab) => {
       queryClient.setQueryData(TAB_QUERY_KEY, (oldData: ReadTabModel[] | undefined) => {
         if (!oldData) return [updatedTab];

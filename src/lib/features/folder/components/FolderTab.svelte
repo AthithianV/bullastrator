@@ -12,7 +12,10 @@
         useFolderState,
     } from "../store/folder.context.svelte";
     import { Input } from "shared/components/ui/input";
-    import { useGetAllQueuesByConnection } from "queue/hooks/queue.hooks";
+    import {
+        useGetAllQueues,
+        useGetAllQueuesByConnection,
+    } from "queue/hooks/queue.hooks";
     import Checkbox from "shared/components/ui/checkbox/checkbox.svelte";
     import {
         useGetFolderById,
@@ -27,6 +30,8 @@
     import InfiniteScanLoader from "shared/components/loaders/InfiniteScanLoader.svelte";
     import FolderToolbar from "./FolderToolbar.svelte";
     import { useFolderShortcuts } from "../hooks/folder.shortcuts.svelte";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
+    import { runtime } from "shared/runtime";
 
     const {
         tabParams,
@@ -41,6 +46,20 @@
     setFolderState(initialTabId, initialTabParams);
 
     const folderState = useFolderState();
+    const session = useGetSession();
+    const allConnectionsQuery = useGetAllQueues();
+    const currentConnection = $derived(
+        allConnectionsQuery.data?.find(
+            (conn) => conn.id === folderState.connectionId,
+        ),
+    );
+    const canEdit = $derived(
+        !runtime.isWeb ||
+            session.data?.role === "GLOBAL_ADMIN" ||
+            (currentConnection !== undefined &&
+                currentConnection.role !== "VIEWER"),
+    );
+
     const isAllQueuesFolder = $derived(
         folderState.tabId === folderState.connectionId,
     );
@@ -62,6 +81,10 @@
     let queueEditPanel = $state(0);
 
     $effect(() => {
+        if (!canEdit) {
+            queueEditPanel = 0;
+            return;
+        }
         if (!isAllQueuesFolder && folderQueueQuery.data?.length === 0) {
             queueEditPanel = 30;
         }
@@ -91,11 +114,14 @@
     const { handleQueueCardKeydown } = useFolderShortcuts({
         tabId: () => tabId,
         isAllQueuesFolder: () => isAllQueuesFolder,
+        canEdit: () => canEdit,
         folderContainer: () => folderContainer,
         searchInput: () => searchInput,
         onSearch,
         onEdit: () => {
-            queueEditPanel = queueEditPanel === 0 ? 30 : 0;
+            if (canEdit) {
+                queueEditPanel = queueEditPanel === 0 ? 30 : 0;
+            }
         },
         onRefresh: () => void folderQueueQuery.refetch(),
         onEscape: () => {
@@ -121,12 +147,12 @@
     const flipDurationMs = 300;
 
     function handleDndConsider(e: CustomEvent) {
-        if (isAllQueuesFolder) return;
+        if (isAllQueuesFolder || !canEdit) return;
         folderQueueQuery.data = e.detail.items;
     }
 
     function handleDndFinalize(e: CustomEvent) {
-        if (isAllQueuesFolder) return;
+        if (isAllQueuesFolder || !canEdit) return;
         folderQueueQuery.data = e.detail.items;
 
         reorderFolderQueues({
@@ -147,9 +173,11 @@
             <FolderToolbar
                 {tabId}
                 {tabParams}
-                onEdit={() => {
-                    queueEditPanel = queueEditPanel === 0 ? 40 : 0;
-                }}
+                onEdit={canEdit
+                    ? () => {
+                          queueEditPanel = queueEditPanel === 0 ? 40 : 0;
+                      }
+                    : undefined}
                 {onSearch}
             />
             {#if showSearch}
@@ -197,8 +225,9 @@
                             use:dndzone={{
                                 items: folderQueueQuery.data ?? [],
                                 flipDurationMs,
-                                dragDisabled: isAllQueuesFolder,
-                                dropFromOthersDisabled: isAllQueuesFolder,
+                                dragDisabled: isAllQueuesFolder || !canEdit,
+                                dropFromOthersDisabled:
+                                    isAllQueuesFolder || !canEdit,
                                 dropTargetStyle: { outline: "none" },
                             }}
                             onconsider={handleDndConsider}
@@ -224,7 +253,7 @@
             </Scroll.ScrollArea>
         </Resizable.Pane>
 
-        {#if queueEditPanel > 0 && !isAllQueuesFolder}
+        {#if canEdit && queueEditPanel > 0 && !isAllQueuesFolder}
             <Resizable.Handle class="bg-background hover:bg-primary" />
 
             <Resizable.Pane
@@ -264,9 +293,9 @@
                                             })}
                                         class="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
                                     />
-                                    <span class="text-sm font-medium"
-                                        >{queue.queueName}</span
-                                    >
+                                    <span class="text-sm font-medium">
+                                        {queue.queueName}
+                                    </span>
                                 </label>
                             {/each}
                         </div>
