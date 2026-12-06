@@ -21,7 +21,9 @@
             <span>Search</span>
         </div>
 
-        <kbd class="text-xs opacity-60">{globalStore.shortcut("P")}</kbd>
+        <kbd class="text-xs opacity-60 max-xl:hidden">
+            {globalStore.shortcut("P")}
+        </kbd>
     </Button>
 </div>
 

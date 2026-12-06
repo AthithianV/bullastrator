@@ -3,6 +3,9 @@ use bullastrator_core::utils::keychain::initialize_encryption_key;
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+const MIN_WINDOW_WIDTH: f64 = 900.0;
+const MIN_WINDOW_HEIGHT: f64 = 600.0;
+
 pub mod commands;
 
 pub use commands::connection_command::*;
@@ -76,6 +79,7 @@ pub fn run() {
                 .title_bar_style(TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .traffic_light_position(LogicalPosition::new(16.0, 20.0))
+                .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
                 .maximized(true)
                 // .visible(false)
                 .build()?;
@@ -93,6 +97,7 @@ pub fn run() {
                 .title("Bullastrator")
                 .decorations(false)
                 .transparent(false)
+                .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
                 .maximized(true)
                 // .visible(false)
                 .build()?;
