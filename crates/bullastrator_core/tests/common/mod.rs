@@ -18,6 +18,7 @@ pub struct TestContext {
     pub workspaces: WorkspaceService,
     pub connections: ConnectionService,
     pub folders: FolderService,
+    pub tabs: TabService,
 }
 
 pub async fn setup() -> TestContext {
@@ -34,7 +35,11 @@ pub async fn setup() -> TestContext {
     let connections =
         ConnectionService::new(ConnectionRepository::new(pool.clone()), workspaces.clone());
     let tabs = TabService::new(TabRepository::new(pool.clone()), workspaces.clone());
-    let folders = FolderService::new(FolderRepository::new(pool), connections.clone(), tabs);
+    let folders = FolderService::new(
+        FolderRepository::new(pool),
+        connections.clone(),
+        tabs.clone(),
+    );
 
     TestContext {
         users,
@@ -42,6 +47,7 @@ pub async fn setup() -> TestContext {
         workspaces,
         connections,
         folders,
+        tabs,
     }
 }
 

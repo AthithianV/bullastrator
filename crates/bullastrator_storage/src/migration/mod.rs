@@ -37,4 +37,8 @@ pub const MIGRATIONS: &[Migration] = &[
         version: "m2026_12_06_03_backfill_global_admin",
         sql: include_str!("m2026_12_06_03_backfill_global_admin.sql"),
     },
+    Migration {
+        version: "m2026_12_06_04_user_scoped_tabs",
+        sql: include_str!("m2026_12_06_04_user_scoped_tabs.sql"),
+    },
 ];
