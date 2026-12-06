@@ -1,6 +1,6 @@
 [package]
 name = "bullastrator-desktop"
-version = "0.2.4"
+version = "0.2.5"
 description = "Bullastrator Desktop - Desktop Version of Bullastrator Web."
 authors = ["Athithian"]
 edition = "2021"

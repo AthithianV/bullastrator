@@ -10,6 +10,7 @@
     import WorkspaceSelector from "workspace/components/WorkspaceSelector.svelte";
     import Brand from "./Brand.svelte";
     import ThemeToggler from "$lib/shared/components/actions/ThemeToggler.svelte";
+    import AppInfoButton from "$lib/shared/components/actions/AppInfoButton.svelte";
     import UpdateButton from "components/updater/UpdateButton.svelte";
 
     const currentPlatform = platform();
@@ -64,6 +65,7 @@
     <QueueSearch />
     <div class="flex items-center h-full gap-2 px-2">
         <ThemeToggler />
+        <AppInfoButton />
         <UpdateButton />
 
         {#if !isMacos}

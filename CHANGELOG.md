@@ -1,5 +1,30 @@
 CHANGELOG.md
 
+### [0.2.5] - 06-12-2026
+
+#### Added
+- **Connection Password Encryption**:
+  - Added AES-256-GCM encryption (`enc:v1:`) for stored Redis connection passwords using OS keychain storage (`keyring`) or `BULLASTRATOR_ENCRYPTION_KEY`, with automatic encryption-on-read for legacy plaintext passwords.
+- **About & Release Notes Modal**:
+  - Added an info button (`AppInfoButton`) in the titlebar showing the app name, desktop version, GitHub star link, and the latest desktop changelog.
+
+#### Changed
+- **Desktop Updater**:
+  - Moved the desktop auto-update experience from `UpdateToaster` to an `UpdateButton` popover in `TitleBar`.
+- **Confirmation Dialogs**:
+  - Unified action confirmations on `ConfirmActionDialog` with optional typed-text confirmation (`requiredText`).
+- **Runtime Detection**:
+  - Replaced `PUBLIC_IS_WEB` build-time environment checks with dynamic Tauri runtime detection (`runtime.isDesktop` / `runtime.isWeb`).
+- **UI & Branding**:
+  - Redesigned `EmptyWorkspace` as a full-page wrapper.
+  - Moved `QueueSearch` into a shared header slot in `TitleBar`, refined `DialogWrapper`, `ColorPicker`, and `JobView` styling, and updated desktop/mobile application icons.
+
+#### Fixed
+- Prevented concurrent queue syncs on the same connection using a backend sync lock and surfaced active `isSyncing` state in `Explorer`.
+- Invalidated cached Redis and queue clients in `AppState` when a connection is updated so credential or option changes apply immediately.
+- Returned `null` instead of an error when no active workspace is set (`active_optional`).
+- Fixed `TabContainer` behavior when closing the last open tab and prevented redundant active-tab mutations.
+
 ### [0.2.4] - 03-11-2026
 - Added workspace management with case-insensitive duplicate-name validation across the user's workspaces.
 - Prevented submitting empty, duplicate, or unchanged workspace names, and preserved form values when workspace operations fail.

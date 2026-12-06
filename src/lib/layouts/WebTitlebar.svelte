@@ -5,6 +5,7 @@
     import WorkspaceSelector from "workspace/components/WorkspaceSelector.svelte";
     import Brand from "./Brand.svelte";
     import ThemeToggler from "$lib/shared/components/actions/ThemeToggler.svelte";
+    import AppInfoButton from "$lib/shared/components/actions/AppInfoButton.svelte";
     import UserManagementPanel from "$lib/features/user/components/UserManagementPanel.svelte";
     import Button from "shared/components/ui/button/button.svelte";
     import {
@@ -41,6 +42,7 @@
     <QueueSearch />
     <div class="flex items-center h-full gap-1 px-2">
         <ThemeToggler />
+        <AppInfoButton />
         {#if isGlobalAdmin}
             <UserManagementPanel />
         {/if}
