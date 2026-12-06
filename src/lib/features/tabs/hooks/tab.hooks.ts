@@ -98,19 +98,17 @@ export const useUpdateTab = () => {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: ({ id, data }: { id: string; data: UpdateTabModel }) =>
-      invokeWrapper<ReadTabModel>("update_tab", { id, data }),
-    onSuccess: () => {
+    mutationFn: ({ id, data }: { id: string; data: UpdateTabModel }) => {
+      return invokeWrapper<ReadTabModel>("update_tab", { id, data })
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: TAB_QUERY_KEY });
       queryClient.invalidateQueries({
         queryKey: [...TAB_QUERY_KEY, "ACTIVE_TAB"],
         exact: true, // Be specific
         refetchType: "all",
       });
-    },
-    onError: (err: Error) => {
-      toast.error(`Failed to update tab: ${err.message}`);
-    },
+    }
   }));
 };
 

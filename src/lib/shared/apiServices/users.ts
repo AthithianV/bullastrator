@@ -36,7 +36,7 @@ export const USER_ROUTES: Record<string, WebCommand> = {
   update_user_role: {
     method: "PATCH",
     path: (args) => `/roles/${encodeURIComponent(args.id)}`,
-    body: (args) => ({ role: args.role }),
+    body: (args) => args.data,
   },
   delete_user_role: {
     method: "DELETE",
