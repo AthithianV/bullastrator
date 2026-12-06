@@ -1,6 +1,8 @@
-use bullastrator_storage::models::{
-    ConnectionRole, CreateUserRole, CreateWorkspace, UpdateConnection,
+use bullastrator_storage::{
+    models::{ConnectionRole, CreateUserRole, CreateWorkspace, UpdateConnection},
+    run_migrations,
 };
+use sqlx::sqlite::SqlitePoolOptions;
 
 use crate::common::{sample_connection, setup};
 
@@ -25,13 +27,28 @@ async fn global_admin_has_access_to_everything() {
     let member_ws = ctx
         .workspaces
         .create(
-            &member.id,
+            &global_admin.id,
             CreateWorkspace {
                 name: "Member Workspace".into(),
                 color: None,
                 icon: None,
             },
         )
+        .await
+        .unwrap();
+
+    // Transfer workspace membership to `member` as Workspace ADMIN and remove global_admin's membership.
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "WORKSPACE".into(),
+            entity_id: member_ws.id.clone(),
+            role: "ADMIN".into(),
+        })
+        .await
+        .unwrap();
+    ctx.roles
+        .delete(&format!("WORKSPACE:{}:{}", global_admin.id, member_ws.id))
         .await
         .unwrap();
 
@@ -81,6 +98,49 @@ async fn global_admin_has_access_to_everything() {
         .delete(&conn.id, &global_admin.id)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn migration_backfills_earliest_user_as_global_admin_when_none_exists() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    run_migrations(&pool).await.unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO users (id, name, email, role, created_at, updated_at)
+        VALUES
+            ('u1', 'First', 'first@example.com', 'USER', '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+            ('u2', 'Second', 'second@example.com', 'USER', '2026-01-02 00:00:00', '2026-01-02 00:00:00')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "DELETE FROM schema_migrations WHERE version = 'm2026_12_06_03_backfill_global_admin'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    run_migrations(&pool).await.unwrap();
+
+    let first_role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = 'u1'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let second_role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = 'u2'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(first_role, "GLOBAL_ADMIN");
+    assert_eq!(second_role, "USER");
 }
 
 #[tokio::test]

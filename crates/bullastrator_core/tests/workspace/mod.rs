@@ -1,11 +1,12 @@
 use bullastrator_storage::models::{
-    CreateWorkspace, CreateWorkspaceMember, UpdateWorkspace, UpdateWorkspaceMember, WorkspaceRole,
+    CreateUserRole, CreateWorkspace, CreateWorkspaceMember, UpdateWorkspace, UpdateWorkspaceMember,
+    WorkspaceRole,
 };
 
 use crate::common::setup;
 
 #[tokio::test]
-async fn workspace_creator_receives_admin_and_legacy_roles_are_rejected() {
+async fn only_global_admin_can_create_workspace_and_legacy_roles_are_rejected() {
     let ctx = setup().await;
 
     let creator = ctx
@@ -13,6 +14,25 @@ async fn workspace_creator_receives_admin_and_legacy_roles_are_rejected() {
         .register("Creator", "creator@example.com", "hash")
         .await
         .unwrap();
+    let regular_user = ctx
+        .users
+        .register("Regular User", "regular@example.com", "hash")
+        .await
+        .unwrap();
+
+    assert!(
+        ctx.workspaces
+            .create(
+                &regular_user.id,
+                CreateWorkspace {
+                    name: "Denied Workspace".into(),
+                    color: None,
+                    icon: None,
+                },
+            )
+            .await
+            .is_err()
+    );
 
     let ws = ctx
         .workspaces
@@ -45,6 +65,11 @@ async fn workspace_creator_receives_admin_and_legacy_roles_are_rejected() {
 async fn workspace_admin_manages_workspace_and_members_while_member_cannot() {
     let ctx = setup().await;
 
+    let global_admin = ctx
+        .users
+        .register("Global Admin", "global-admin@example.com", "hash")
+        .await
+        .unwrap();
     let ws_admin = ctx
         .users
         .register("Workspace Admin", "ws-admin@example.com", "hash")
@@ -64,13 +89,23 @@ async fn workspace_admin_manages_workspace_and_members_while_member_cannot() {
     let ws = ctx
         .workspaces
         .create(
-            &ws_admin.id,
+            &global_admin.id,
             CreateWorkspace {
                 name: "Org Workspace".into(),
                 color: None,
                 icon: None,
             },
         )
+        .await
+        .unwrap();
+
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: ws_admin.id.clone(),
+            entity_type: "WORKSPACE".into(),
+            entity_id: ws.id.clone(),
+            role: "ADMIN".into(),
+        })
         .await
         .unwrap();
 

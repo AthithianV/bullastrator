@@ -33,4 +33,8 @@ pub const MIGRATIONS: &[Migration] = &[
         version: "m2026_12_06_02_workspace_member_admin_roles",
         sql: include_str!("m2026_12_06_02_workspace_member_admin_roles.sql"),
     },
+    Migration {
+        version: "m2026_12_06_03_backfill_global_admin",
+        sql: include_str!("m2026_12_06_03_backfill_global_admin.sql"),
+    },
 ];

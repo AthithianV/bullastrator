@@ -43,6 +43,14 @@ impl WorkspaceService {
 
     #[tracing::instrument(skip(self, request), err)]
     pub async fn create(&self, user_id: &str, request: CreateWorkspace) -> Result<Workspace> {
+        if !self.repository.is_global_admin(user_id).await? {
+            return Err(WorkspacePermissionError::InsufficientRole {
+                required: "GLOBAL_ADMIN".to_string(),
+                actual: "USER".to_string(),
+            }
+            .into());
+        }
+
         tracing::info!("creating workspace");
         self.repository
             .create(

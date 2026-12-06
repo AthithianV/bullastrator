@@ -25,7 +25,7 @@ Bullastrator separates **global identity** from **scoped resource permissions**:
 ### First-User Bootstrap
 - The very first user inserted into the `users` table automatically receives `role = 'GLOBAL_ADMIN'`.
 - Every user registered after the first user receives `role = 'USER'`.
-- Implemented in `UserRepository::register` and `UserRepository::create_default_user` (`crates/bullastrator_storage/src/repositories/user.rs`).
+- Implemented in `UserRepository::register` and `UserRepository::create_default_user` (`crates/bullastrator_storage/src/repositories/user.rs`), with migration `m2026_12_06_03_backfill_global_admin.sql` backfilling the earliest user as `GLOBAL_ADMIN` if none exists.
 
 ### Registration & Login (`UserService`)
 - **Email normalization:** trimmed and lowercased (`normalize_email`), must be unique and contain `@`.
@@ -47,7 +47,7 @@ Bullastrator separates **global identity** from **scoped resource permissions**:
 ### Global Role (`users.role`)
 | Role | Capabilities |
 | :--- | :--- |
-| `GLOBAL_ADMIN` | Accesses User Management (`GET /users`) and Role Management (`/roles*`). Lists and selects any workspace (even without a `workspace_members` row, appearing with effective role `ADMIN`). Bypasses all workspace and connection permission checks. |
+| `GLOBAL_ADMIN` | Accesses User Management (`GET /users`) and Role Management (`/roles*`), and is the only role allowed to create new workspaces (`POST /workspaces`). Lists and selects any workspace (even without a `workspace_members` row, appearing with effective role `ADMIN`). Bypasses all workspace and connection permission checks. |
 | `USER` | Can only see and select workspaces where they have an entry in `workspace_members`. All actions require sufficient workspace and connection roles. |
 
 ### Workspace Role (`workspace_members.role`)
@@ -119,6 +119,7 @@ Relevant SQLite schema and migrations in `crates/bullastrator_storage/src/migrat
 - `m2026_11_08_01_add_user_roles.sql` — Adds `users.role` (`'USER' | 'GLOBAL_ADMIN'`), promotes existing single user to `GLOBAL_ADMIN`, and originally introduced scoped role tables.
 - `m2026_12_06_01_simplify_roles.sql` — Drops `user_folder_roles` and `user_queue_roles`, rebuilds `user_connection_roles` with `CHECK ("role" IN ('VIEWER', 'EDITOR'))`, and collapses `OWNER` -> `ADMIN`.
 - `m2026_12_06_02_workspace_member_admin_roles.sql` — Rebuilds `workspace_members` with `CHECK ("role" IN ('MEMBER', 'ADMIN'))` (migrating legacy `VIEWER`/`EDITOR` -> `MEMBER` and `OWNER` -> `ADMIN`).
+- `m2026_12_06_03_backfill_global_admin.sql` — Promotes the earliest user to `GLOBAL_ADMIN` if existing `users` rows have no `GLOBAL_ADMIN`.
 
 ---
 

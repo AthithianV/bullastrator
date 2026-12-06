@@ -91,7 +91,7 @@
 
 ### Create Workspace
 - **Endpoint:** `POST /workspaces`
-- **Auth:** Authenticated (`auth_middleware`)
+- **Auth:** Global Admin (`auth_middleware` + `global_admin_middleware`)
 - **Body:** `CreateWorkspace`
 - **Returns:** `Workspace`
 - **Description:** Creates a new workspace and assigns the creator as `ADMIN`.

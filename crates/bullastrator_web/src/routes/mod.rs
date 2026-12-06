@@ -31,7 +31,7 @@ pub fn router(state: AppState) -> Router {
         .merge(job::routes());
 
     let protected_routes = Router::new()
-        .merge(workspace::routes())
+        .merge(workspace::routes(state.clone()))
         .merge(resource_routes)
         .merge(
             user::global_admin_user_routes().layer(middleware::from_fn_with_state(

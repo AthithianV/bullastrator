@@ -1,14 +1,21 @@
-use crate::controller;
+use crate::{controller, middleware::global_admin_middleware};
 use axum::{
-    Router,
+    Router, middleware,
     routing::{get, post},
 };
 use bullastrator_core::state::AppState;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
-        .route("/workspaces", post(controller::workspace::create))
-        .route("/workspaces", get(controller::workspace::list_for_user))
+        .route(
+            "/workspaces",
+            get(controller::workspace::list_for_user).merge(
+                post(controller::workspace::create).layer(middleware::from_fn_with_state(
+                    state,
+                    global_admin_middleware,
+                )),
+            ),
+        )
         .route("/workspaces/active", get(controller::workspace::active))
         .route(
             "/workspaces/{workspace_id}",
