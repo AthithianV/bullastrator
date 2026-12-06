@@ -1,0 +1,195 @@
+use bullastrator_storage::models::{
+    CreateUserRole, CreateWorkspace, UpdateConnection, WorkspaceRole,
+};
+
+use crate::common::{sample_connection, setup};
+
+#[tokio::test]
+async fn global_admin_has_access_to_everything() {
+    let ctx = setup().await;
+
+    let global_admin = ctx
+        .users
+        .register("Global Admin", "admin@example.com", "hash")
+        .await
+        .unwrap();
+    let member = ctx
+        .users
+        .register("Member User", "member@example.com", "hash")
+        .await
+        .unwrap();
+
+    assert_eq!(global_admin.role, "GLOBAL_ADMIN");
+    assert_eq!(member.role, "USER");
+
+    let member_ws = ctx
+        .workspaces
+        .create(
+            &member.id,
+            CreateWorkspace {
+                name: "Member Workspace".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    ctx.workspaces
+        .select(&member_ws.id, &member.id)
+        .await
+        .unwrap();
+    let conn = ctx
+        .connections
+        .create(&member.id, sample_connection("redis-member"))
+        .await
+        .unwrap();
+
+    // Global admin is not in workspace_members for member_ws, yet can list/select/manage it.
+    let visible_workspaces = ctx
+        .workspaces
+        .list_for_user(&global_admin.id)
+        .await
+        .unwrap();
+    assert_eq!(visible_workspaces.len(), 1);
+    assert_eq!(visible_workspaces[0].id, member_ws.id);
+
+    ctx.workspaces
+        .select(&member_ws.id, &global_admin.id)
+        .await
+        .unwrap();
+    ctx.connections
+        .authorize(&conn.id, &global_admin.id, WorkspaceRole::ADMIN)
+        .await
+        .unwrap();
+    ctx.connections
+        .update(
+            &conn.id,
+            &global_admin.id,
+            UpdateConnection {
+                name: Some("redis-updated".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    ctx.connections
+        .delete(&conn.id, &global_admin.id)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn role_repository_enforces_workspace_and_connection_constraints() {
+    let ctx = setup().await;
+
+    let global_admin = ctx
+        .users
+        .register("Global Admin", "admin@example.com", "hash")
+        .await
+        .unwrap();
+    let user = ctx
+        .users
+        .register("Regular User", "user@example.com", "hash")
+        .await
+        .unwrap();
+
+    let ws = ctx
+        .workspaces
+        .create(
+            &global_admin.id,
+            CreateWorkspace {
+                name: "Scoped Workspace".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+    ctx.workspaces
+        .select(&ws.id, &global_admin.id)
+        .await
+        .unwrap();
+    let conn = ctx
+        .connections
+        .create(&global_admin.id, sample_connection("redis-scoped"))
+        .await
+        .unwrap();
+
+    // Standalone connection role without workspace membership, FOLDER, and QUEUE are rejected.
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "CONNECTION".into(),
+                entity_id: conn.id.clone(),
+                role: "VIEWER".into(),
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "FOLDER".into(),
+                entity_id: "any".into(),
+                role: "VIEWER".into(),
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "QUEUE".into(),
+                entity_id: "any".into(),
+                role: "VIEWER".into(),
+            })
+            .await
+            .is_err()
+    );
+
+    // Grant workspace membership, then confirm connection ADMIN is rejected.
+    let ws_role = ctx
+        .roles
+        .create(CreateUserRole {
+            user_id: user.id.clone(),
+            entity_type: "WORKSPACE".into(),
+            entity_id: ws.id.clone(),
+            role: "EDITOR".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "CONNECTION".into(),
+                entity_id: conn.id.clone(),
+                role: "ADMIN".into(),
+            })
+            .await
+            .is_err()
+    );
+
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: user.id.clone(),
+            entity_type: "CONNECTION".into(),
+            entity_id: conn.id.clone(),
+            role: "VIEWER".into(),
+        })
+        .await
+        .unwrap();
+
+    // Removing the workspace role cascades and removes connection overrides in that workspace.
+    ctx.roles.delete(&ws_role.id).await.unwrap();
+    let remaining = ctx
+        .roles
+        .list(Some(&user.id), Some("ALL"), None, 0, 50)
+        .await
+        .unwrap();
+    assert!(remaining.items.is_empty());
+}

@@ -87,20 +87,10 @@ export const useUpdateUserRole = (userId: () => string | null) => {
     const queryClient = useQueryClient();
 
     return createMutation(() => ({
-        mutationFn: ({
-            id,
-            role,
-            folderScope,
-            queueScope,
-        }: {
-            id: string;
-            role: string;
-            folderScope?: "SELECTED" | "ALL";
-            queueScope?: "SELECTED" | "ALL";
-        }) =>
+        mutationFn: ({ id, role }: { id: string; role: string }) =>
             invokeWrapper<UserRole>("update_user_role", {
                 id,
-                data: { role, folderScope, queueScope },
+                data: { role },
             }),
         onSuccess: () => {
             queryClient.invalidateQueries({

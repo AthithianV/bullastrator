@@ -16,28 +16,35 @@
     import * as Resizable from "components/ui/resizable";
     import * as Command from "components/ui/command";
 
-    type AccessTab = "WORKSPACE" | "CONNECTION" | "FOLDER" | "QUEUE";
+    type AccessTab = "WORKSPACE" | "CONNECTION";
 
     const tabs: Array<{ value: AccessTab; label: string }> = [
         { value: "WORKSPACE", label: "Workspaces" },
         { value: "CONNECTION", label: "Connections" },
-        { value: "FOLDER", label: "Folders" },
-        { value: "QUEUE", label: "Queues" },
     ];
 
-    const roleOptions = [
+    const workspaceRoleOptions = [
         { value: "VIEWER", label: "Viewer" },
         { value: "EDITOR", label: "Editor" },
-        { value: "ADMIN", label: "Administrator" },
-        { value: "OWNER", label: "Owner" },
+        { value: "ADMIN", label: "Admin" },
     ];
+
+    const connectionRoleOptions = [
+        { value: "VIEWER", label: "Viewer" },
+        { value: "EDITOR", label: "Editor" },
+    ];
+
+    function roleOptionsFor(entityType: AccessTab) {
+        return entityType === "WORKSPACE"
+            ? workspaceRoleOptions
+            : connectionRoleOptions;
+    }
 
     let { selectedUserId }: { selectedUserId: string } = $props();
 
     let activeTab = $state<AccessTab>("WORKSPACE");
     let input = $state("");
     let assignedInput = $state("");
-    let selectedConnectionIds = $state<string[]>([]);
 
     const rolesQuery = useGetUserRoles(
         () => selectedUserId,
@@ -86,31 +93,6 @@
     }
 
     const workspaceGroups = $derived(groupByWorkspace(matchingOptions));
-    const connectionGroups = $derived(
-        groupByWorkspace(
-            matchingOptions.filter(
-                (option, index, options) =>
-                    options.findIndex(
-                        (candidate) =>
-                            candidate.connectionId === option.connectionId,
-                    ) === index,
-            ),
-        ),
-    );
-    const visibleConnectionGroups = $derived(
-        selectedConnectionIds.length === 0
-            ? connectionGroups
-            : connectionGroups
-                  .map((group) => ({
-                      ...group,
-                      options: group.options.filter((option) =>
-                          selectedConnectionIds.includes(
-                              option.connectionId ?? "",
-                          ),
-                      ),
-                  }))
-                  .filter((group) => group.options.length > 0),
-    );
 
     const visibleRoles = $derived(
         allRolePages.filter((role) => role.entityType === activeTab),
@@ -121,31 +103,12 @@
             name: role.entityName,
             workspaceId: role.workspaceId,
             workspaceName: role.workspaceName,
-            connectionId: role.connectionId,
-            connectionName: role.connectionName,
         })),
     );
     const assignedWorkspaceGroups = $derived(groupByWorkspace(assignedItems));
-    const assignedConnectionGroups = $derived(
-        groupByWorkspace(
-            assignedItems.filter(
-                (option, index, options) =>
-                    options.findIndex(
-                        (candidate) =>
-                            candidate.connectionId === option.connectionId,
-                    ) === index,
-            ),
-        ),
-    );
 
     function roleForEntity(entityId: string) {
         return visibleRoles.find((role) => role.entityId === entityId);
-    }
-
-    function rolesForConnection(connectionId: string) {
-        return visibleRoles.filter(
-            (role) => role.connectionId === connectionId,
-        );
     }
 
     function isAssigned(entityId: string) {
@@ -173,27 +136,8 @@
         updateRole.mutate({ id: role.id, role: value });
     }
 
-    function changeScope(
-        role: UserRole,
-        scope: "folderScope" | "queueScope",
-        value: "SELECTED" | "ALL",
-    ) {
-        updateRole.mutate({
-            id: role.id,
-            role: role.role,
-            [scope]: value,
-        });
-    }
-
-    function toggleConnection(connectionId: string) {
-        selectedConnectionIds = selectedConnectionIds.includes(connectionId)
-            ? selectedConnectionIds.filter((id) => id !== connectionId)
-            : [...selectedConnectionIds, connectionId];
-    }
-
     function selectTab(tab: AccessTab) {
         activeTab = tab;
-        selectedConnectionIds = [];
         input = "";
         assignedInput = "";
     }
@@ -224,6 +168,7 @@
 </script>
 
 {#snippet roleCard(role: UserRole, label: string)}
+    {@const options = roleOptionsFor(role.entityType)}
     <div
         class="mb-1 flex min-h-16 flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2.5 sm:gap-3 sm:px-4"
     >
@@ -242,57 +187,17 @@
             onValueChange={(value) => changeRole(role, value)}
         >
             <Select.Trigger class="h-8 w-32 bg-background text-xs">
-                {roleOptions.find((option) => option.value === role.role)
-                    ?.label ?? role.role}
+                {options.find((option) => option.value === role.role)?.label ??
+                    role.role}
             </Select.Trigger>
             <Select.Content>
-                {#each roleOptions as option}
-                    <Select.Item value={option.value}
-                        >{option.label}</Select.Item
-                    >
+                {#each options as option}
+                    <Select.Item value={option.value}>
+                        {option.label}
+                    </Select.Item>
                 {/each}
             </Select.Content>
         </Select.Root>
-        {#if role.entityType === "CONNECTION"}
-            <div class="flex shrink-0 items-center gap-3">
-                <label class="flex flex-col items-center justify-center gap-1">
-                    <span class="text-xs font-medium text-foreground"
-                        >All folder access</span
-                    >
-                    <span
-                        class="flex items-center gap-1.5 text-[11px] text-muted-foreground"
-                    >
-                        <Checkbox
-                            checked={role.folderScope === "ALL"}
-                            onCheckedChange={(checked) =>
-                                changeScope(
-                                    role,
-                                    "folderScope",
-                                    checked === true ? "ALL" : "SELECTED",
-                                )}
-                        />
-                    </span>
-                </label>
-                <label class="flex flex-col items-center gap-1">
-                    <span class="text-xs font-medium text-foreground"
-                        >All queue access</span
-                    >
-                    <span
-                        class="flex items-center gap-1.5 text-[11px] text-muted-foreground"
-                    >
-                        <Checkbox
-                            checked={role.queueScope === "ALL"}
-                            onCheckedChange={(checked) =>
-                                changeScope(
-                                    role,
-                                    "queueScope",
-                                    checked === true ? "ALL" : "SELECTED",
-                                )}
-                        />
-                    </span>
-                </label>
-            </div>
-        {/if}
         <Button
             type="button"
             variant="ghost"
@@ -311,12 +216,15 @@
     class="flex h-full min-h-0 flex-1 flex-col gap-0"
 >
     <Tabs.List
-        class="mx-2 py-2 rounded-none border-b grid h-auto w-auto grid-cols-4"
+        class="mx-2 py-2 rounded-none border-b grid h-auto w-auto grid-cols-2"
     >
         {#each tabs as tab}
-            <Tabs.Trigger value={tab.value} onclick={() => selectTab(tab.value)}
-                >{tab.label}</Tabs.Trigger
+            <Tabs.Trigger
+                value={tab.value}
+                onclick={() => selectTab(tab.value)}
             >
+                {tab.label}
+            </Tabs.Trigger>
         {/each}
     </Tabs.List>
 
@@ -357,7 +265,7 @@
                                 Select a {tab.label.toLowerCase().slice(0, -1)} to
                                 assign access.
                             </div>
-                        {:else if activeTab === "WORKSPACE" || activeTab === "CONNECTION"}
+                        {:else}
                             {#each assignedWorkspaceGroups as group (group.id)}
                                 <p
                                     class="px-2! py-2! text-xs font-semibold uppercase tracking-wide text-muted-foreground"
@@ -372,24 +280,6 @@
                                             tab.label.slice(0, -1),
                                         )}
                                     {/if}
-                                {/each}
-                            {/each}
-                        {:else}
-                            {#each assignedConnectionGroups as group (group.id)}
-                                {#each group.options as connection (connection.connectionId)}
-                                    {@const connectionId =
-                                        connection.connectionId ?? ""}
-                                    <p
-                                        class="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                                    >
-                                        {group.name} / {connection.connectionName}
-                                    </p>
-                                    {#each rolesForConnection(connectionId) as role (role.id)}
-                                        {@render roleCard(
-                                            role,
-                                            tab.label.slice(0, -1),
-                                        )}
-                                    {/each}
                                 {/each}
                             {/each}
                         {/if}
@@ -413,26 +303,6 @@
                                 class="px-4 py-2 "
                             />
                         </div>
-
-                        {#if activeTab === "FOLDER" || activeTab === "QUEUE"}
-                            <div class="flex shrink-0 flex-wrap gap-2 py-2">
-                                {#each connectionGroups.flatMap((group) => group.options) as connection (connection.connectionId)}
-                                    {@const connectionId =
-                                        connection.connectionId ?? ""}
-                                    <Button
-                                        type="button"
-                                        aria-pressed={selectedConnectionIds.includes(
-                                            connectionId,
-                                        )}
-                                        onclick={() =>
-                                            toggleConnection(connectionId)}
-                                        class={`h-7 rounded-sm border px-3! py-1! text-xs transition-colors ${selectedConnectionIds.includes(connectionId) ? "border-primary bg-primary text-primary-foreground" : "bg-transparent text-muted-foreground hover:bg-accent"}`}
-                                    >
-                                        {connection.connectionName}
-                                    </Button>
-                                {/each}
-                            </div>
-                        {/if}
 
                         <Command.List
                             class="min-h-0 max-h-none flex-1 overflow-y-auto scroll-pb-6 pb-6"
@@ -489,7 +359,7 @@
                                         {/each}
                                     </div>
                                 {/each}
-                            {:else if activeTab === "CONNECTION"}
+                            {:else}
                                 {#each workspaceGroups as group (group.id)}
                                     <Command.Group heading={group.name}>
                                         {#each group.options as option (option.id)}
@@ -519,59 +389,6 @@
                                             </Command.Item>
                                         {/each}
                                     </Command.Group>
-                                {/each}
-                            {:else}
-                                {#each visibleConnectionGroups as group (group.id)}
-                                    {#each group.options as connection (connection.connectionId)}
-                                        {@const connectionId =
-                                            connection.connectionId ?? ""}
-                                        <Command.Group
-                                            heading={`${group.name} / ${connection.connectionName}`}
-                                        >
-                                            {#each matchingOptions.filter((option) => option.connectionId === connectionId) as option (option.id)}
-                                                <Command.Item
-                                                    value={`${group.name} ${connection.connectionName} ${option.name}`}
-                                                    onSelect={() => {
-                                                        if (
-                                                            !option.isInherited
-                                                        ) {
-                                                            toggleAssignment(
-                                                                option,
-                                                            );
-                                                        }
-                                                    }}
-                                                    aria-disabled={option.isInherited}
-                                                    class="px-3 py-2.5 [&_svg:not([class*='text-'])]:text-black aria-selected:bg-muted/60  aria-selected:text-white"
-                                                >
-                                                    <Checkbox
-                                                        checked={isAssigned(
-                                                            option.id,
-                                                        ) || option.isInherited}
-                                                        disabled={option.isInherited}
-                                                    />
-                                                    <span
-                                                        class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
-                                                    >
-                                                        {option.name
-                                                            .substring(0, 1)
-                                                            .toUpperCase()}
-                                                    </span>
-                                                    <span
-                                                        class="truncate text-sm font-medium"
-                                                    >
-                                                        {option.name}
-                                                    </span>
-                                                    {#if option.isInherited}
-                                                        <span
-                                                            class="ml-auto text-xs text-muted-foreground"
-                                                        >
-                                                            Inherited ({option.inheritedRole?.toLowerCase()})
-                                                        </span>
-                                                    {/if}
-                                                </Command.Item>
-                                            {/each}
-                                        </Command.Group>
-                                    {/each}
                                 {/each}
                             {/if}
                         </Command.List>

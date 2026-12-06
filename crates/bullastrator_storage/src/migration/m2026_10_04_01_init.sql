@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS "workspace_members" (
     "user_id" TEXT NOT NULL,
 
     "role" TEXT NOT NULL
-        CHECK (length(trim("role")) > 0),
+        CHECK ("role" IN ('VIEWER', 'EDITOR', 'ADMIN')),
 
     "created_at" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

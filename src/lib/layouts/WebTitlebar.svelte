@@ -17,7 +17,7 @@
 
         isLoggingOut = true;
         try {
-            await logout("");
+            await logout();
             await goto("/login");
         } finally {
             isLoggingOut = false;

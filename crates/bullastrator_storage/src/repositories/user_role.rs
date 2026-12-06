@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use sqlx::SqlitePool;
 
 use crate::models::{CreateUserRole, Paginated, RoleEntityOption, UpdateUserRole, UserRole};
@@ -14,18 +14,24 @@ impl UserRoleRepository {
     }
 
     fn validate_type(entity_type: &str) -> Result<()> {
-        if matches!(entity_type, "WORKSPACE" | "CONNECTION" | "FOLDER" | "QUEUE") {
+        if matches!(entity_type, "WORKSPACE" | "CONNECTION") {
             Ok(())
         } else {
             bail!("Unsupported role entity type: {entity_type}")
         }
     }
 
-    fn validate_scope(scope: &str) -> Result<()> {
-        if matches!(scope, "SELECTED" | "ALL") {
-            Ok(())
-        } else {
-            bail!("Unsupported connection resource scope: {scope}")
+    fn normalize_role(entity_type: &str, role: &str) -> Result<String> {
+        let normalized = role.trim().to_ascii_uppercase();
+        match (entity_type, normalized.as_str()) {
+            ("WORKSPACE", "VIEWER" | "EDITOR" | "ADMIN") => Ok(normalized),
+            ("CONNECTION", "VIEWER" | "EDITOR") => Ok(normalized),
+            ("CONNECTION", "ADMIN") => {
+                bail!(
+                    "Connection-level ADMIN role is not supported; assign ADMIN at the workspace level"
+                )
+            }
+            _ => bail!("Unsupported {entity_type} role: {role}"),
         }
     }
 
@@ -65,11 +71,7 @@ impl UserRoleRepository {
                     wm.created_at,
                     NULL AS updated_at,
                     wm.workspace_id,
-                    w.name AS workspace_name,
-                    NULL AS connection_id,
-                    NULL AS connection_name,
-                    NULL AS folder_scope,
-                    NULL AS queue_scope
+                    w.name AS workspace_name
                 FROM workspace_members wm
                 JOIN workspaces w ON w.id = wm.workspace_id
                 WHERE wm.user_id = ?
@@ -90,70 +92,12 @@ impl UserRoleRepository {
                     NULL AS created_at,
                     NULL AS updated_at,
                     c.workspace_id,
-                    w.name AS workspace_name,
-                    c.id AS connection_id,
-                    c.name AS connection_name,
-                    r.folder_scope,
-                    r.queue_scope
+                    w.name AS workspace_name
                 FROM user_connection_roles r
                 JOIN connections c ON c.id = r.connection_id
                 JOIN workspaces w ON w.id = c.workspace_id
                 WHERE r.user_id = ?
                   AND (? IS NULL OR lower(c.name) LIKE '%' || lower(?) || '%')
-                ORDER BY entity_name
-                LIMIT ? OFFSET ?
-                "#
-            }
-            "FOLDER" => {
-                r#"
-                SELECT
-                    'FOLDER:' || r.user_id || ':' || r.folder_id AS id,
-                    r.user_id,
-                    'FOLDER' AS entity_type,
-                    r.folder_id AS entity_id,
-                    f.title AS entity_name,
-                    r.role,
-                    NULL AS created_at,
-                    NULL AS updated_at,
-                    c.workspace_id,
-                    w.name AS workspace_name,
-                    c.id AS connection_id,
-                    c.name AS connection_name,
-                    NULL AS folder_scope,
-                    NULL AS queue_scope
-                FROM user_folder_roles r
-                JOIN folders f ON f.id = r.folder_id
-                JOIN connections c ON c.id = f.connection_id
-                JOIN workspaces w ON w.id = c.workspace_id
-                WHERE r.user_id = ?
-                  AND (? IS NULL OR lower(f.title) LIKE '%' || lower(?) || '%')
-                ORDER BY entity_name
-                LIMIT ? OFFSET ?
-                "#
-            }
-            "QUEUE" => {
-                r#"
-                SELECT
-                    'QUEUE:' || r.user_id || ':' || r.queue_id AS id,
-                    r.user_id,
-                    'QUEUE' AS entity_type,
-                    r.queue_id AS entity_id,
-                    q.queue_name AS entity_name,
-                    r.role,
-                    NULL AS created_at,
-                    NULL AS updated_at,
-                    c.workspace_id,
-                    w.name AS workspace_name,
-                    c.id AS connection_id,
-                    c.name AS connection_name,
-                    NULL AS folder_scope,
-                    NULL AS queue_scope
-                FROM user_queue_roles r
-                JOIN queues q ON q.id = r.queue_id
-                JOIN connections c ON c.id = q.connection_id
-                JOIN workspaces w ON w.id = c.workspace_id
-                WHERE r.user_id = ?
-                  AND (? IS NULL OR lower(q.queue_name) LIKE '%' || lower(?) || '%')
                 ORDER BY entity_name
                 LIMIT ? OFFSET ?
                 "#
@@ -171,72 +115,23 @@ impl UserRoleRepository {
                         wm.created_at,
                         NULL AS updated_at,
                         wm.workspace_id,
-                        w.name,
-                        NULL,
-                        NULL,
-                        NULL,
-                        NULL
+                        w.name AS workspace_name
                     FROM workspace_members wm
                     JOIN workspaces w ON w.id = wm.workspace_id
                     UNION ALL
                     SELECT
-                        'CONNECTION:' || r.user_id || ':' || r.connection_id,
+                        'CONNECTION:' || r.user_id || ':' || r.connection_id AS id,
                         r.user_id,
-                        'CONNECTION',
-                        r.connection_id,
-                        c.name,
+                        'CONNECTION' AS entity_type,
+                        r.connection_id AS entity_id,
+                        c.name AS entity_name,
                         r.role,
-                        NULL,
-                        NULL,
+                        NULL AS created_at,
+                        NULL AS updated_at,
                         c.workspace_id,
-                        w.name,
-                        c.id,
-                        c.name,
-                        r.folder_scope,
-                        r.queue_scope
+                        w.name AS workspace_name
                     FROM user_connection_roles r
-                    JOIN connections c
-                    ON c.id = r.connection_id
-                    JOIN workspaces w ON w.id = c.workspace_id
-                    UNION ALL
-                    SELECT
-                        'FOLDER:' || r.user_id || ':' || r.folder_id,
-                        r.user_id,
-                        'FOLDER',
-                        r.folder_id,
-                        f.title,
-                        r.role,
-                        NULL,
-                        NULL,
-                        c.workspace_id,
-                        w.name,
-                        c.id,
-                        c.name,
-                        NULL,
-                        NULL
-                    FROM user_folder_roles r
-                    JOIN folders f ON f.id = r.folder_id
-                    JOIN connections c ON c.id = f.connection_id
-                    JOIN workspaces w ON w.id = c.workspace_id
-                    UNION ALL
-                    SELECT
-                        'QUEUE:' || r.user_id || ':' || r.queue_id,
-                        r.user_id,
-                        'QUEUE',
-                        r.queue_id,
-                        q.queue_name,
-                        r.role,
-                        NULL,
-                        NULL,
-                        c.workspace_id,
-                        w.name,
-                        c.id,
-                        c.name,
-                        NULL,
-                        NULL
-                    FROM user_queue_roles r
-                    JOIN queues q ON q.id = r.queue_id
-                    JOIN connections c ON c.id = q.connection_id
+                    JOIN connections c ON c.id = r.connection_id
                     JOIN workspaces w ON w.id = c.workspace_id
                 ) roles
                 WHERE (? IS NULL OR user_id = ?)
@@ -279,8 +174,8 @@ impl UserRoleRepository {
 
     pub async fn create(&self, data: CreateUserRole) -> Result<UserRole> {
         Self::validate_type(&data.entity_type)?;
-        Self::validate_scope(&data.folder_scope)?;
-        Self::validate_scope(&data.queue_scope)?;
+        let role = Self::normalize_role(&data.entity_type, &data.role)?;
+
         let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)")
             .bind(&data.user_id)
             .fetch_one(&self.pool)
@@ -290,37 +185,58 @@ impl UserRoleRepository {
         }
 
         match data.entity_type.as_str() {
-            "WORKSPACE" =>
-                sqlx::
-                    query(
-                        "INSERT OR REPLACE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)"
-                    )
+            "WORKSPACE" => {
+                let workspace_exists: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?)")
+                        .bind(&data.entity_id)
+                        .fetch_one(&self.pool)
+                        .await?;
+                if !workspace_exists {
+                    bail!("Workspace was not found");
+                }
+
+                sqlx::query(
+                    "INSERT OR REPLACE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)",
+                )
                 .bind(&data.entity_id)
                 .bind(&data.user_id)
-                .bind(&data.role)
-                .execute(&self.pool).await?,
-            "CONNECTION" => sqlx::query(
-                "INSERT OR REPLACE INTO user_connection_roles (user_id, connection_id, role, folder_scope, queue_scope) VALUES (?, ?, ?, ?, ?)")
+                .bind(&role)
+                .execute(&self.pool)
+                .await?;
+            }
+            "CONNECTION" => {
+                let workspace_id: Option<String> =
+                    sqlx::query_scalar("SELECT workspace_id FROM connections WHERE id = ?")
+                        .bind(&data.entity_id)
+                        .fetch_optional(&self.pool)
+                        .await?;
+                let workspace_id = workspace_id.context("Connection was not found")?;
+
+                let is_workspace_member: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?)",
+                )
+                .bind(&workspace_id)
+                .bind(&data.user_id)
+                .fetch_one(&self.pool)
+                .await?;
+                if !is_workspace_member {
+                    bail!(
+                        "User must be a member of the workspace before assigning connection roles"
+                    );
+                }
+
+                sqlx::query(
+                    "INSERT OR REPLACE INTO user_connection_roles (user_id, connection_id, role) VALUES (?, ?, ?)",
+                )
                 .bind(&data.user_id)
                 .bind(&data.entity_id)
-                .bind(&data.role)
-                .bind(&data.folder_scope)
-                .bind(&data.queue_scope)
-                .execute(&self.pool).await?,
-            "FOLDER" => sqlx::query(
-                "INSERT OR REPLACE INTO user_folder_roles (user_id, folder_id, role) VALUES (?, ?, ?)"
-            )
-                .bind(&data.user_id)
-                .bind(&data.entity_id)
-                .bind(&data.role)
-                .execute(&self.pool).await?,
-            "QUEUE" => sqlx::query("INSERT OR REPLACE INTO user_queue_roles (user_id, queue_id, role) VALUES (?, ?, ?)")
-                .bind(&data.user_id)
-                .bind(&data.entity_id)
-                .bind(&data.role)
-                .execute(&self.pool).await?,
+                .bind(&role)
+                .execute(&self.pool)
+                .await?;
+            }
             _ => unreachable!(),
-        };
+        }
+
         self.get(&format!(
             "{}:{}:{}",
             data.entity_type, data.user_id, data.entity_id
@@ -330,8 +246,6 @@ impl UserRoleRepository {
 
     pub async fn get(&self, id: &str) -> Result<UserRole> {
         let (entity_type, user_id, _) = Self::parse_id(id)?;
-        // `list` is ordered by entity name, so fetching only the first row can
-        // miss the role being updated when several roles exist.
         self.list(Some(user_id), Some(entity_type), None, 0, 100)
             .await?
             .items
@@ -342,75 +256,57 @@ impl UserRoleRepository {
 
     pub async fn update(&self, id: &str, data: UpdateUserRole) -> Result<UserRole> {
         let (entity_type, user_id, entity_id) = Self::parse_id(id)?;
-
-        if entity_type == "CONNECTION" {
-            if let Some(scope) = data.folder_scope.as_deref() {
-                Self::validate_scope(scope)?;
-            }
-            if let Some(scope) = data.queue_scope.as_deref() {
-                Self::validate_scope(scope)?;
-            }
-            sqlx::query(
-                "UPDATE user_connection_roles SET role = ?, folder_scope = COALESCE(?, folder_scope), queue_scope = COALESCE(?, queue_scope) WHERE user_id = ? AND connection_id = ?",
-            )
-            .bind(&data.role)
-            .bind(data.folder_scope)
-            .bind(data.queue_scope)
-            .bind(user_id)
-            .bind(entity_id)
-            .execute(&self.pool)
-            .await?;
-
-            return self.get(id).await;
-        }
+        let role = Self::normalize_role(entity_type, &data.role)?;
 
         self.create(CreateUserRole {
             user_id: user_id.into(),
             entity_type: entity_type.into(),
             entity_id: entity_id.into(),
-            role: data.role,
-            folder_scope: data.folder_scope.unwrap_or_else(|| "SELECTED".to_owned()),
-            queue_scope: data.queue_scope.unwrap_or_else(|| "SELECTED".to_owned()),
+            role,
         })
         .await
     }
 
     pub async fn delete(&self, id: &str) -> Result<u64> {
         let (entity_type, user_id, entity_id) = Self::parse_id(id)?;
-        let result = match entity_type {
+        let rows_affected = match entity_type {
             "WORKSPACE" => {
-                sqlx::query("DELETE FROM workspace_members WHERE user_id = ? AND workspace_id = ?")
-                    .bind(user_id)
-                    .bind(entity_id)
-                    .execute(&self.pool)
-                    .await?
-            }
-            "CONNECTION" => {
+                let mut tx = self.pool.begin().await?;
                 sqlx::query(
-                    "DELETE FROM user_connection_roles WHERE user_id = ? AND connection_id = ?",
+                    r#"
+                    DELETE FROM user_connection_roles
+                    WHERE user_id = ?
+                      AND connection_id IN (
+                        SELECT id FROM connections WHERE workspace_id = ?
+                      )
+                    "#,
                 )
                 .bind(user_id)
                 .bind(entity_id)
-                .execute(&self.pool)
-                .await?
+                .execute(&mut *tx)
+                .await?;
+
+                let result = sqlx::query(
+                    "DELETE FROM workspace_members WHERE user_id = ? AND workspace_id = ?",
+                )
+                .bind(user_id)
+                .bind(entity_id)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                result.rows_affected()
             }
-            "FOLDER" => {
-                sqlx::query("DELETE FROM user_folder_roles WHERE user_id = ? AND folder_id = ?")
-                    .bind(user_id)
-                    .bind(entity_id)
-                    .execute(&self.pool)
-                    .await?
-            }
-            "QUEUE" => {
-                sqlx::query("DELETE FROM user_queue_roles WHERE user_id = ? AND queue_id = ?")
-                    .bind(user_id)
-                    .bind(entity_id)
-                    .execute(&self.pool)
-                    .await?
-            }
+            "CONNECTION" => sqlx::query(
+                "DELETE FROM user_connection_roles WHERE user_id = ? AND connection_id = ?",
+            )
+            .bind(user_id)
+            .bind(entity_id)
+            .execute(&self.pool)
+            .await?
+            .rows_affected(),
             _ => unreachable!(),
         };
-        Ok(result.rows_affected())
+        Ok(rows_affected)
     }
 
     pub async fn options(
@@ -431,11 +327,7 @@ impl UserRoleRepository {
                     id,
                     name,
                     NULL AS workspace_id,
-                    NULL AS workspace_name,
-                    NULL AS connection_id,
-                    NULL AS connection_name,
-                    0 AS is_inherited,
-                    NULL AS inherited_role
+                    NULL AS workspace_name
                 FROM workspaces
                 WHERE (? IS NULL OR lower(name) LIKE '%' || lower(?) || '%')
                 ORDER BY name COLLATE NOCASE
@@ -448,11 +340,7 @@ impl UserRoleRepository {
                     c.id,
                     c.name,
                     c.workspace_id,
-                    w.name AS workspace_name,
-                    NULL AS connection_id,
-                    NULL AS connection_name,
-                    0 AS is_inherited,
-                    NULL AS inherited_role
+                    w.name AS workspace_name
                 FROM connections c
                 JOIN workspaces w ON w.id = c.workspace_id
                 WHERE (? IS NULL OR lower(c.name) LIKE '%' || lower(?) || '%' OR lower(w.name) LIKE '%' || lower(?) || '%')
@@ -466,77 +354,12 @@ impl UserRoleRepository {
                 LIMIT ? OFFSET ?
                 "#
             }
-            "FOLDER" => {
-                r#"
-                SELECT
-                    f.id,
-                    f.title AS name,
-                    c.workspace_id,
-                    w.name AS workspace_name,
-                    c.id AS connection_id,
-                    c.name AS connection_name,
-                    CASE WHEN ucr.folder_scope = 'ALL' THEN 1 ELSE 0 END AS is_inherited,
-                    CASE WHEN ucr.folder_scope = 'ALL' THEN ucr.role ELSE NULL END AS inherited_role
-                FROM folders f
-                JOIN connections c ON c.id = f.connection_id
-                JOIN workspaces w ON w.id = c.workspace_id
-                LEFT JOIN user_connection_roles ucr
-                  ON ucr.connection_id = c.id AND ucr.user_id = ?
-                WHERE (? IS NULL OR lower(f.title) LIKE '%' || lower(?) || '%' OR lower(c.name) LIKE '%' || lower(?) || '%' OR lower(w.name) LIKE '%' || lower(?) || '%')
-                  AND EXISTS (
-                    SELECT 1
-                    FROM workspace_members wm
-                    WHERE wm.workspace_id = c.workspace_id
-                      AND wm.user_id = ?
-                )
-                  AND ucr.user_id IS NOT NULL
-                ORDER BY f.title COLLATE NOCASE
-                LIMIT ? OFFSET ?
-                "#
-            }
-            "QUEUE" => {
-                r#"
-                SELECT
-                    q.id,
-                    q.queue_name AS name,
-                    c.workspace_id,
-                    w.name AS workspace_name,
-                    c.id AS connection_id,
-                    c.name AS connection_name,
-                    CASE WHEN ucr.queue_scope = 'ALL' THEN 1 ELSE 0 END AS is_inherited,
-                    CASE WHEN ucr.queue_scope = 'ALL' THEN ucr.role ELSE NULL END AS inherited_role
-                FROM queues q
-                JOIN connections c ON c.id = q.connection_id
-                JOIN workspaces w ON w.id = c.workspace_id
-                LEFT JOIN user_connection_roles ucr
-                  ON ucr.connection_id = c.id AND ucr.user_id = ?
-                WHERE (? IS NULL OR lower(q.queue_name) LIKE '%' || lower(?) || '%' OR lower(c.name) LIKE '%' || lower(?) || '%' OR lower(w.name) LIKE '%' || lower(?) || '%')
-                  AND EXISTS (
-                    SELECT 1
-                    FROM workspace_members wm
-                    WHERE wm.workspace_id = c.workspace_id
-                      AND wm.user_id = ?
-                )
-                  AND ucr.user_id IS NOT NULL
-                ORDER BY q.queue_name COLLATE NOCASE
-                LIMIT ? OFFSET ?
-                "#
-            }
             _ => unreachable!(),
         };
         let mut request = sqlx::query_as::<_, RoleEntityOption>(query);
         match entity_type {
             "CONNECTION" => {
                 request = request.bind(search).bind(search).bind(search).bind(user_id);
-            }
-            "FOLDER" | "QUEUE" => {
-                request = request
-                    .bind(user_id)
-                    .bind(search)
-                    .bind(search)
-                    .bind(search)
-                    .bind(search)
-                    .bind(user_id);
             }
             "WORKSPACE" => {
                 request = request.bind(search).bind(search);

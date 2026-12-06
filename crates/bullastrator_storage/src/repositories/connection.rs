@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::models::{
     Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, Queue, UpdateConnection,
+    WorkspacePermissionError, WorkspaceRole,
     connection::{ConnectionCredentials, InsecureConnectionCredentials},
 };
 #[derive(sqlx::FromRow)]
@@ -26,6 +27,29 @@ pub struct ConnectionRepository {
 impl ConnectionRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
+    }
+
+    pub async fn get_user_role(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<Option<WorkspaceRole>, WorkspacePermissionError> {
+        let role: Option<String> = sqlx::query_scalar(
+            r#"
+            SELECT role
+            FROM user_connection_roles
+            WHERE connection_id = ?
+              AND user_id = ?
+            "#,
+        )
+        .bind(connection_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?;
+
+        role.map(|value| WorkspaceRole::from_string(&value))
+            .transpose()
     }
 
     pub async fn create(

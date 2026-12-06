@@ -31,9 +31,6 @@ pub struct UpdateWorkspaceMember {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Display)]
 pub enum WorkspaceRole {
-    #[strum(to_string = "OWNER")]
-    OWNER,
-
     #[strum(to_string = "ADMIN")]
     ADMIN,
 
@@ -48,6 +45,14 @@ impl WorkspaceRole {
     pub fn from_string(role: &str) -> Result<Self, WorkspacePermissionError> {
         role.parse()
     }
+
+    pub fn level(self) -> u8 {
+        match self {
+            Self::VIEWER => 1,
+            Self::EDITOR => 2,
+            Self::ADMIN => 3,
+        }
+    }
 }
 
 impl FromStr for WorkspaceRole {
@@ -55,7 +60,6 @@ impl FromStr for WorkspaceRole {
 
     fn from_str(role: &str) -> Result<Self, WorkspacePermissionError> {
         match role.trim().to_ascii_lowercase().as_str() {
-            "owner" => Some(Self::OWNER),
             "admin" => Some(Self::ADMIN),
             "editor" => Some(Self::EDITOR),
             "viewer" => Some(Self::VIEWER),

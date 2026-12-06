@@ -103,7 +103,7 @@ pub(crate) async fn add_member(
                 &user.id,
                 CreateWorkspaceMember {
                     user_id: request.user_id,
-                    workspace_id: workspace_id,
+                    workspace_id,
                     role: request.role,
                 },
             )
@@ -113,25 +113,27 @@ pub(crate) async fn add_member(
 
 pub(crate) async fn update_member(
     State(state): State<AppState>,
+    Extension(actor): Extension<AuthenticatedUser>,
     Path((workspace_id, user_id)): Path<(String, String)>,
     Json(request): Json<UpdateWorkspaceMember>,
 ) -> ApiResult<Json<WorkspaceMember>> {
     Ok(Json(
         state
             .workspaces
-            .update_member(&user_id, &workspace_id, request)
+            .update_member(&actor.id, &user_id, &workspace_id, request)
             .await?,
     ))
 }
 
 pub(crate) async fn remove_member(
     State(state): State<AppState>,
+    Extension(actor): Extension<AuthenticatedUser>,
     Path((workspace_id, user_id)): Path<(String, String)>,
 ) -> ApiResult<Json<u64>> {
     Ok(Json(
         state
             .workspaces
-            .remove_member(&user_id, &workspace_id)
+            .remove_member(&actor.id, &user_id, &workspace_id)
             .await?,
     ))
 }

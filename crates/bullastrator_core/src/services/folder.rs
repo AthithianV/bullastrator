@@ -1,8 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bullastrator_storage::{
     models::{
-        CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder, UpdateTab,
-        WorkspaceRole,
+        CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder, UpdateTab, WorkspaceRole,
     },
     repositories::FolderRepository,
 };
@@ -108,7 +107,7 @@ impl FolderService {
         let title = request.title.trim().to_owned();
         let updated_folder = self.repository.update(folder_id, &title).await?;
 
-        if self.tabs.get(folder_id, user_id).await?.is_some() {
+        if let Ok(Some(_)) = self.tabs.get(folder_id, user_id).await {
             self.tabs
                 .update(
                     folder_id,

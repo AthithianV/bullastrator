@@ -6,7 +6,7 @@ use tokio::time::timeout;
 use bullastrator_storage::{
     models::{
         Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, UpdateConnection,
-        WorkspaceRole, connection::InsecureConnectionCredentials,
+        WorkspacePermissionError, WorkspaceRole, connection::InsecureConnectionCredentials,
     },
     repositories::ConnectionRepository,
 };
@@ -38,7 +38,7 @@ impl ConnectionService {
         &self,
         connection_id: &str,
         user_id: &str,
-        role: WorkspaceRole,
+        required_role: WorkspaceRole,
     ) -> Result<Connection> {
         let workspace_id = self.active_workspace(user_id).await?;
         let connection = self
@@ -49,9 +49,46 @@ impl ConnectionService {
         if connection.workspace_id != workspace_id {
             bail!("Connection does not belong to the active workspace");
         }
-        self.workspaces
-            .check_permission(&workspace_id, user_id, role)
+
+        if self.workspaces.is_global_admin(user_id).await? {
+            return Ok(connection);
+        }
+
+        let workspace_role = self
+            .workspaces
+            .get_user_role(&workspace_id, user_id)
+            .await?
+            .ok_or(WorkspacePermissionError::NotMember)?;
+
+        if required_role == WorkspaceRole::ADMIN {
+            if workspace_role != WorkspaceRole::ADMIN {
+                return Err(WorkspacePermissionError::InsufficientRole {
+                    required: WorkspaceRole::ADMIN.to_string(),
+                    actual: workspace_role.to_string(),
+                }
+                .into());
+            }
+            return Ok(connection);
+        }
+
+        let connection_role = self
+            .repository
+            .get_user_role(connection_id, user_id)
             .await?;
+        let effective_role = match connection_role {
+            Some(WorkspaceRole::ADMIN) => WorkspaceRole::EDITOR,
+            Some(role) => role,
+            None => workspace_role,
+        };
+
+        if effective_role.level() < required_role.level() {
+            return Err(WorkspacePermissionError::InsufficientRole {
+                required: required_role.to_string(),
+                actual: effective_role.to_string(),
+            }
+            .into());
+        }
+
         Ok(connection)
     }
 
@@ -185,9 +222,7 @@ pub async fn start_health_check_service(pool: &deadpool_redis::Pool) -> Result<b
 }
 
 #[tracing::instrument(skip(data), err)]
-pub async fn test_redis_connection_service(
-    data: &CreateConnection,
-) -> crate::error::Result<bool> {
+pub async fn test_redis_connection_service(data: &CreateConnection) -> crate::error::Result<bool> {
     tracing::debug!("testing Redis connection");
 
     let url = create_redis_url(
