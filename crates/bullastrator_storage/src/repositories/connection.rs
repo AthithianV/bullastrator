@@ -3,10 +3,11 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::models::{
-    Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, Queue, UpdateConnection,
-    WorkspacePermissionError, WorkspaceRole,
+    Connection, ConnectionDetails, ConnectionRole, ConnectionWithQueues, CreateConnection, Queue,
+    UpdateConnection, WorkspacePermissionError,
     connection::{ConnectionCredentials, InsecureConnectionCredentials},
 };
+
 #[derive(sqlx::FromRow)]
 struct ConnectionQueueRow {
     connection_id: String,
@@ -17,6 +18,37 @@ struct ConnectionQueueRow {
     queue_id: Option<String>,
     queue_connection_id: Option<String>,
     queue_name: Option<String>,
+}
+
+fn collect_connection_queues(rows: Vec<ConnectionQueueRow>) -> Vec<ConnectionWithQueues> {
+    let mut result: Vec<ConnectionWithQueues> = Vec::new();
+    for row in rows {
+        let connection_index =
+            if let Some(index) = result.iter().position(|item| item.id == row.connection_id) {
+                index
+            } else {
+                result.push(ConnectionWithQueues {
+                    id: row.connection_id.clone(),
+                    workspace_id: row.workspace_id,
+                    name: row.connection_name,
+                    color: row.color,
+                    label: row.label,
+                    queues: Vec::new(),
+                });
+                result.len() - 1
+            };
+
+        if let (Some(id), Some(connection_id), Some(queue_name)) =
+            (row.queue_id, row.queue_connection_id, row.queue_name)
+        {
+            result[connection_index].queues.push(Queue {
+                id,
+                connection_id,
+                queue_name,
+            });
+        }
+    }
+    result
 }
 
 #[derive(Clone)]
@@ -33,7 +65,7 @@ impl ConnectionRepository {
         &self,
         connection_id: &str,
         user_id: &str,
-    ) -> Result<Option<WorkspaceRole>, WorkspacePermissionError> {
+    ) -> Result<Option<ConnectionRole>, WorkspacePermissionError> {
         let role: Option<String> = sqlx::query_scalar(
             r#"
             SELECT role
@@ -48,7 +80,7 @@ impl ConnectionRepository {
         .await
         .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?;
 
-        role.map(|value| WorkspaceRole::from_string(&value))
+        role.map(|value| ConnectionRole::from_string(&value))
             .transpose()
     }
 
@@ -136,6 +168,34 @@ impl ConnectionRepository {
         .await?)
     }
 
+    pub async fn get_all_for_user(
+        &self,
+        workspace_id: &str,
+        user_id: &str,
+    ) -> Result<Vec<Connection>> {
+        Ok(sqlx::query_as::<_, Connection>(
+            r#"
+            SELECT
+                c.id,
+                c.workspace_id,
+                c.name,
+                c.last_synced_at,
+                c.color,
+                c.label
+            FROM connections c
+            INNER JOIN user_connection_roles ucr
+                ON ucr.connection_id = c.id
+               AND ucr.user_id = ?
+            WHERE c.workspace_id = ?
+            ORDER BY c.name
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn get_by_name(&self, workspace_id: &str, name: &str) -> Result<Option<Connection>> {
         Ok(sqlx::query_as::<_, Connection>(
             r#"
@@ -180,35 +240,41 @@ impl ConnectionRepository {
         .fetch_all(&self.pool)
         .await?;
 
-        let mut result: Vec<ConnectionWithQueues> = Vec::new();
-        for row in rows {
-            let connection_index =
-                if let Some(index) = result.iter().position(|item| item.id == row.connection_id) {
-                    index
-                } else {
-                    result.push(ConnectionWithQueues {
-                        id: row.connection_id.clone(),
-                        workspace_id: row.workspace_id,
-                        name: row.connection_name,
-                        color: row.color,
-                        label: row.label,
-                        queues: Vec::new(),
-                    });
-                    result.len() - 1
-                };
+        Ok(collect_connection_queues(rows))
+    }
 
-            if let (Some(id), Some(connection_id), Some(queue_name)) =
-                (row.queue_id, row.queue_connection_id, row.queue_name)
-            {
-                result[connection_index].queues.push(Queue {
-                    id,
-                    connection_id,
-                    queue_name,
-                });
-            }
-        }
+    pub async fn get_all_queues_for_user(
+        &self,
+        workspace_id: &str,
+        user_id: &str,
+    ) -> Result<Vec<ConnectionWithQueues>> {
+        let rows = sqlx::query_as::<_, ConnectionQueueRow>(
+            r#"
+                SELECT
+                    c.id AS connection_id,
+                    c.workspace_id,
+                    c.name AS connection_name,
+                    c.last_synced_at,
+                    c.color,
+                    c.label,
+                    q.id AS queue_id,
+                    q.connection_id AS queue_connection_id,
+                    q.queue_name
+                FROM connections c
+                INNER JOIN user_connection_roles ucr
+                    ON ucr.connection_id = c.id
+                   AND ucr.user_id = ?
+                LEFT JOIN queues q ON q.connection_id = c.id
+                WHERE c.workspace_id = ?
+                ORDER BY c.name, q.queue_name
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .fetch_all(&self.pool)
+        .await?;
 
-        Ok(result)
+        Ok(collect_connection_queues(rows))
     }
 
     pub async fn get_by_id(&self, id: &str) -> Result<Option<Connection>> {

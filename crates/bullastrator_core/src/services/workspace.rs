@@ -59,7 +59,7 @@ impl WorkspaceService {
     #[tracing::instrument(skip(self), fields(workspace_id = %workspace_id), err)]
     pub async fn get(&self, workspace_id: &str, user_id: &str) -> Result<Option<Workspace>> {
         self.repository
-            .check_permission(workspace_id, user_id, &WorkspaceRole::VIEWER)
+            .check_permission(workspace_id, user_id, &WorkspaceRole::MEMBER)
             .await?;
         self.repository.get_by_id(workspace_id, user_id).await
     }
@@ -85,7 +85,7 @@ impl WorkspaceService {
     #[tracing::instrument(skip(self), fields(workspace_id = %workspace_id), err)]
     pub async fn select(&self, workspace_id: &str, user_id: &str) -> Result<Workspace> {
         self.repository
-            .check_permission(workspace_id, user_id, &WorkspaceRole::VIEWER)
+            .check_permission(workspace_id, user_id, &WorkspaceRole::MEMBER)
             .await?;
         self.repository
             .set_active_workspace(workspace_id, user_id)

@@ -1,5 +1,5 @@
 use bullastrator_storage::models::{
-    CreateUserRole, CreateWorkspace, UpdateConnection, WorkspaceRole,
+    ConnectionRole, CreateUserRole, CreateWorkspace, UpdateConnection,
 };
 
 use crate::common::{sample_connection, setup};
@@ -59,7 +59,11 @@ async fn global_admin_has_access_to_everything() {
         .await
         .unwrap();
     ctx.connections
-        .authorize(&conn.id, &global_admin.id, WorkspaceRole::ADMIN)
+        .authorize(&conn.id, &global_admin.id, ConnectionRole::EDITOR)
+        .await
+        .unwrap();
+    ctx.connections
+        .authorize_admin(&conn.id, &global_admin.id)
         .await
         .unwrap();
     ctx.connections
@@ -116,7 +120,8 @@ async fn role_repository_enforces_workspace_and_connection_constraints() {
         .await
         .unwrap();
 
-    // Standalone connection role without workspace membership, FOLDER, and QUEUE are rejected.
+    // Standalone connection role without workspace membership, FOLDER, QUEUE,
+    // and legacy workspace roles (VIEWER/EDITOR/OWNER) are rejected.
     assert!(
         ctx.roles
             .create(CreateUserRole {
@@ -124,6 +129,39 @@ async fn role_repository_enforces_workspace_and_connection_constraints() {
                 entity_type: "CONNECTION".into(),
                 entity_id: conn.id.clone(),
                 role: "VIEWER".into(),
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "WORKSPACE".into(),
+                entity_id: ws.id.clone(),
+                role: "VIEWER".into(),
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "WORKSPACE".into(),
+                entity_id: ws.id.clone(),
+                role: "EDITOR".into(),
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.roles
+            .create(CreateUserRole {
+                user_id: user.id.clone(),
+                entity_type: "WORKSPACE".into(),
+                entity_id: ws.id.clone(),
+                role: "OWNER".into(),
             })
             .await
             .is_err()
@@ -151,14 +189,14 @@ async fn role_repository_enforces_workspace_and_connection_constraints() {
             .is_err()
     );
 
-    // Grant workspace membership, then confirm connection ADMIN is rejected.
+    // Grant workspace MEMBER, then confirm connection ADMIN is rejected.
     let ws_role = ctx
         .roles
         .create(CreateUserRole {
             user_id: user.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
-            role: "EDITOR".into(),
+            role: "MEMBER".into(),
         })
         .await
         .unwrap();

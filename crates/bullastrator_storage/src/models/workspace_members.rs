@@ -34,11 +34,8 @@ pub enum WorkspaceRole {
     #[strum(to_string = "ADMIN")]
     ADMIN,
 
-    #[strum(to_string = "EDITOR")]
-    EDITOR,
-
-    #[strum(to_string = "VIEWER")]
-    VIEWER,
+    #[strum(to_string = "MEMBER")]
+    MEMBER,
 }
 
 impl WorkspaceRole {
@@ -48,9 +45,8 @@ impl WorkspaceRole {
 
     pub fn level(self) -> u8 {
         match self {
-            Self::VIEWER => 1,
-            Self::EDITOR => 2,
-            Self::ADMIN => 3,
+            Self::MEMBER => 1,
+            Self::ADMIN => 2,
         }
     }
 }
@@ -61,8 +57,7 @@ impl FromStr for WorkspaceRole {
     fn from_str(role: &str) -> Result<Self, WorkspacePermissionError> {
         match role.trim().to_ascii_lowercase().as_str() {
             "admin" => Some(Self::ADMIN),
-            "editor" => Some(Self::EDITOR),
-            "viewer" => Some(Self::VIEWER),
+            "member" => Some(Self::MEMBER),
             _ => None,
         }
         .ok_or_else(|| WorkspacePermissionError::InvalidRole(role.to_string()))

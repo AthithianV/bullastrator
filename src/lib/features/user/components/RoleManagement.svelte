@@ -24,8 +24,7 @@
     ];
 
     const workspaceRoleOptions = [
-        { value: "VIEWER", label: "Viewer" },
-        { value: "EDITOR", label: "Editor" },
+        { value: "MEMBER", label: "Member" },
         { value: "ADMIN", label: "Admin" },
     ];
 
@@ -127,7 +126,7 @@
             userId: selectedUserId,
             entityType: activeTab,
             entityId: entity.id,
-            role: "VIEWER",
+            role: activeTab === "WORKSPACE" ? "MEMBER" : "VIEWER",
         });
     }
 

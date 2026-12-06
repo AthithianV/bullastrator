@@ -5,7 +5,7 @@ use bullastrator_storage::models::{
 use crate::common::setup;
 
 #[tokio::test]
-async fn workspace_creator_receives_admin_and_owner_role_is_rejected() {
+async fn workspace_creator_receives_admin_and_legacy_roles_are_rejected() {
     let ctx = setup().await;
 
     let creator = ctx
@@ -29,14 +29,20 @@ async fn workspace_creator_receives_admin_and_owner_role_is_rejected() {
 
     assert_eq!(ws.role, "ADMIN");
     assert!(WorkspaceRole::from_string("OWNER").is_err());
+    assert!(WorkspaceRole::from_string("VIEWER").is_err());
+    assert!(WorkspaceRole::from_string("EDITOR").is_err());
     assert_eq!(
         WorkspaceRole::from_string("ADMIN").unwrap(),
         WorkspaceRole::ADMIN
     );
+    assert_eq!(
+        WorkspaceRole::from_string("MEMBER").unwrap(),
+        WorkspaceRole::MEMBER
+    );
 }
 
 #[tokio::test]
-async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
+async fn workspace_admin_manages_workspace_and_members_while_member_cannot() {
     let ctx = setup().await;
 
     let ws_admin = ctx
@@ -44,9 +50,9 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
         .register("Workspace Admin", "ws-admin@example.com", "hash")
         .await
         .unwrap();
-    let editor = ctx
+    let member = ctx
         .users
-        .register("Workspace Editor", "ws-editor@example.com", "hash")
+        .register("Workspace Member", "ws-member@example.com", "hash")
         .await
         .unwrap();
     let target = ctx
@@ -73,32 +79,33 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
             &ws.id,
             &ws_admin.id,
             CreateWorkspaceMember {
-                user_id: editor.id.clone(),
+                user_id: member.id.clone(),
                 workspace_id: ws.id.clone(),
-                role: WorkspaceRole::EDITOR,
+                role: WorkspaceRole::MEMBER,
             },
         )
         .await
         .unwrap();
 
-    // Workspace EDITOR cannot update/delete workspace or manage workspace members.
+    // Workspace MEMBER can select/view the workspace, but cannot update/delete or manage members.
+    ctx.workspaces.select(&ws.id, &member.id).await.unwrap();
     assert!(
         ctx.workspaces
             .update(
                 &ws.id,
-                &editor.id,
+                &member.id,
                 UpdateWorkspace {
-                    name: Some("Editor Rename".into()),
+                    name: Some("Member Rename".into()),
                     ..Default::default()
                 },
             )
             .await
             .is_err()
     );
-    assert!(ctx.workspaces.delete(&ws.id, &editor.id).await.is_err());
+    assert!(ctx.workspaces.delete(&ws.id, &member.id).await.is_err());
     assert!(
         ctx.workspaces
-            .list_members(&ws.id, &editor.id)
+            .list_members(&ws.id, &member.id)
             .await
             .is_err()
     );
@@ -106,11 +113,11 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
         ctx.workspaces
             .add_member(
                 &ws.id,
-                &editor.id,
+                &member.id,
                 CreateWorkspaceMember {
                     user_id: target.id.clone(),
                     workspace_id: ws.id.clone(),
-                    role: WorkspaceRole::VIEWER,
+                    role: WorkspaceRole::MEMBER,
                 },
             )
             .await
@@ -119,11 +126,11 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
     assert!(
         ctx.workspaces
             .update_member(
-                &editor.id,
+                &member.id,
                 &ws_admin.id,
                 &ws.id,
                 UpdateWorkspaceMember {
-                    role: Some("VIEWER".into()),
+                    role: Some("MEMBER".into()),
                 },
             )
             .await
@@ -131,7 +138,7 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
     );
     assert!(
         ctx.workspaces
-            .remove_member(&editor.id, &ws_admin.id, &ws.id)
+            .remove_member(&member.id, &ws_admin.id, &ws.id)
             .await
             .is_err()
     );
@@ -144,7 +151,7 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
             CreateWorkspaceMember {
                 user_id: target.id.clone(),
                 workspace_id: ws.id.clone(),
-                role: WorkspaceRole::VIEWER,
+                role: WorkspaceRole::MEMBER,
             },
         )
         .await
@@ -156,12 +163,12 @@ async fn workspace_admin_manages_workspace_and_members_while_editor_cannot() {
             &target.id,
             &ws.id,
             UpdateWorkspaceMember {
-                role: Some("EDITOR".into()),
+                role: Some("ADMIN".into()),
             },
         )
         .await
         .unwrap();
-    assert_eq!(updated_member.role, "EDITOR");
+    assert_eq!(updated_member.role, "ADMIN");
 
     ctx.workspaces
         .remove_member(&ws_admin.id, &target.id, &ws.id)

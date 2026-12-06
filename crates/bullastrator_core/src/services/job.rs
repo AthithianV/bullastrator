@@ -12,7 +12,7 @@ use crate::models::job::{JobDetails, JobFilterType, JobSearchResult, RetryStrate
 use crate::models::job::QueueJobCounts;
 use crate::services::RedisConnection;
 use crate::services::connection::ConnectionService;
-use bullastrator_storage::models::WorkspaceRole;
+use bullastrator_storage::models::ConnectionRole;
 
 pub struct JobService {
     connection_pool: RedisConnection,
@@ -33,7 +33,7 @@ impl JobService {
         &self,
         connections: &ConnectionService,
         user_id: &str,
-        role: WorkspaceRole,
+        role: ConnectionRole,
     ) -> Result<()> {
         connections
             .authorize(&self.connection_pool.connection_id, user_id, role)
@@ -45,7 +45,7 @@ impl JobService {
         connection_pool: &RedisConnection,
         connections: &ConnectionService,
         user_id: &str,
-        role: WorkspaceRole,
+        role: ConnectionRole,
     ) -> Result<Self> {
         let service = Self::new(connection_pool);
         service.authorize(connections, user_id, role).await?;

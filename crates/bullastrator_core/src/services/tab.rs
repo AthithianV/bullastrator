@@ -39,7 +39,7 @@ impl TabService {
     pub async fn create(&self, user_id: &str, mut request: CreateTab) -> Result<Tab> {
         let workspace_id = self.active_workspace(user_id).await?;
         self.workspaces
-            .check_permission(&workspace_id, user_id, WorkspaceRole::VIEWER)
+            .check_permission(&workspace_id, user_id, WorkspaceRole::MEMBER)
             .await?;
         request.user_id = Some(user_id.to_owned());
         self.repository.create(&workspace_id, request).await

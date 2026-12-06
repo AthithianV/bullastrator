@@ -24,7 +24,7 @@ impl UserRoleRepository {
     fn normalize_role(entity_type: &str, role: &str) -> Result<String> {
         let normalized = role.trim().to_ascii_uppercase();
         match (entity_type, normalized.as_str()) {
-            ("WORKSPACE", "VIEWER" | "EDITOR" | "ADMIN") => Ok(normalized),
+            ("WORKSPACE", "MEMBER" | "ADMIN") => Ok(normalized),
             ("CONNECTION", "VIEWER" | "EDITOR") => Ok(normalized),
             ("CONNECTION", "ADMIN") => {
                 bail!(

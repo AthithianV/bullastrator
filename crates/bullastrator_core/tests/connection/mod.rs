@@ -1,12 +1,12 @@
 use bullastrator_storage::models::{
-    CreateFolder, CreateUserRole, CreateWorkspace, UpdateConnection, UpdateFolder, UpdateUserRole,
-    WorkspaceRole,
+    ConnectionRole, CreateFolder, CreateUserRole, CreateWorkspace, UpdateConnection, UpdateFolder,
+    UpdateUserRole,
 };
 
 use crate::common::{sample_connection, setup};
 
 #[tokio::test]
-async fn workspace_admin_can_manage_connections_while_editor_cannot() {
+async fn workspace_admin_can_manage_connections_while_member_cannot() {
     let ctx = setup().await;
 
     let global_admin = ctx
@@ -42,38 +42,43 @@ async fn workspace_admin_can_manage_connections_while_editor_cannot() {
         .await
         .unwrap();
 
-    // Grant dev EDITOR at workspace level.
+    // Grant dev MEMBER at workspace level (no explicit connection role yet).
     let ws_role = ctx
         .roles
         .create(CreateUserRole {
             user_id: dev.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
-            role: "EDITOR".into(),
+            role: "MEMBER".into(),
         })
         .await
         .unwrap();
     ctx.workspaces.select(&ws.id, &dev.id).await.unwrap();
 
-    // Editor can view and edit operational resources (folders/queues/jobs),
-    // but cannot create, update, sync (ADMIN), or delete connections.
-    ctx.connections
-        .authorize(&conn.id, &dev.id, WorkspaceRole::VIEWER)
-        .await
-        .unwrap();
-    ctx.connections
-        .authorize(&conn.id, &dev.id, WorkspaceRole::EDITOR)
-        .await
-        .unwrap();
+    // Workspace MEMBER has no default access to connections and cannot manage them.
+    assert!(ctx.connections.list(&dev.id).await.unwrap().is_empty());
     assert!(
         ctx.connections
-            .authorize(&conn.id, &dev.id, WorkspaceRole::ADMIN)
+            .list_queues(&dev.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        ctx.connections
+            .authorize(&conn.id, &dev.id, ConnectionRole::VIEWER)
             .await
             .is_err()
     );
     assert!(
         ctx.connections
-            .create(&dev.id, sample_connection("redis-editor"))
+            .authorize_admin(&conn.id, &dev.id)
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.connections
+            .create(&dev.id, sample_connection("redis-member"))
             .await
             .is_err()
     );
@@ -92,7 +97,7 @@ async fn workspace_admin_can_manage_connections_while_editor_cannot() {
     );
     assert!(ctx.connections.delete(&conn.id, &dev.id).await.is_err());
 
-    // Promote dev to Workspace ADMIN -> now can add, update, sync, and delete connections.
+    // Promote dev to Workspace ADMIN -> sees all connections and can add, update, sync, and delete.
     ctx.roles
         .update(
             &ws_role.id,
@@ -103,8 +108,13 @@ async fn workspace_admin_can_manage_connections_while_editor_cannot() {
         .await
         .unwrap();
 
+    assert_eq!(ctx.connections.list(&dev.id).await.unwrap().len(), 1);
     ctx.connections
-        .authorize(&conn.id, &dev.id, WorkspaceRole::ADMIN)
+        .authorize(&conn.id, &dev.id, ConnectionRole::EDITOR)
+        .await
+        .unwrap();
+    ctx.connections
+        .authorize_admin(&conn.id, &dev.id)
         .await
         .unwrap();
     let conn2 = ctx
@@ -127,7 +137,7 @@ async fn workspace_admin_can_manage_connections_while_editor_cannot() {
 }
 
 #[tokio::test]
-async fn connection_roles_override_workspace_role_and_folders_inherit_connection_role() {
+async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_it() {
     let ctx = setup().await;
 
     let global_admin = ctx
@@ -135,14 +145,14 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         .register("Global Admin", "admin@example.com", "hash")
         .await
         .unwrap();
-    let user_a = ctx
+    let viewer = ctx
         .users
-        .register("User A", "a@example.com", "hash")
+        .register("Viewer User", "viewer@example.com", "hash")
         .await
         .unwrap();
-    let user_b = ctx
+    let editor = ctx
         .users
-        .register("User B", "b@example.com", "hash")
+        .register("Editor User", "editor@example.com", "hash")
         .await
         .unwrap();
 
@@ -162,9 +172,14 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         .select(&ws.id, &global_admin.id)
         .await
         .unwrap();
-    let conn = ctx
+    let conn_granted = ctx
         .connections
         .create(&global_admin.id, sample_connection("redis-prod"))
+        .await
+        .unwrap();
+    let conn_ungranted = ctx
+        .connections
+        .create(&global_admin.id, sample_connection("redis-hidden"))
         .await
         .unwrap();
     let folder = ctx
@@ -172,7 +187,7 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         .create(
             &global_admin.id,
             CreateFolder {
-                connection_id: conn.id.clone(),
+                connection_id: conn_granted.id.clone(),
                 user_id: None,
                 title: Some("Initial Folder".into()),
             },
@@ -180,40 +195,54 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         .await
         .unwrap();
 
-    // User A: Workspace EDITOR, Connection VIEWER -> downgraded to VIEWER on this connection & its folders.
+    // Viewer User: Workspace MEMBER + Connection VIEWER on conn_granted only.
     ctx.roles
         .create(CreateUserRole {
-            user_id: user_a.id.clone(),
+            user_id: viewer.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
-            role: "EDITOR".into(),
+            role: "MEMBER".into(),
         })
         .await
         .unwrap();
     ctx.roles
         .create(CreateUserRole {
-            user_id: user_a.id.clone(),
+            user_id: viewer.id.clone(),
             entity_type: "CONNECTION".into(),
-            entity_id: conn.id.clone(),
+            entity_id: conn_granted.id.clone(),
             role: "VIEWER".into(),
         })
         .await
         .unwrap();
-    ctx.workspaces.select(&ws.id, &user_a.id).await.unwrap();
+    ctx.workspaces.select(&ws.id, &viewer.id).await.unwrap();
 
+    let viewer_connections = ctx.connections.list(&viewer.id).await.unwrap();
+    assert_eq!(viewer_connections.len(), 1);
+    assert_eq!(viewer_connections[0].id, conn_granted.id);
+    assert_eq!(
+        ctx.connections.list_queues(&viewer.id).await.unwrap().len(),
+        1
+    );
+
+    assert!(
+        ctx.connections
+            .authorize(&conn_ungranted.id, &viewer.id, ConnectionRole::VIEWER)
+            .await
+            .is_err()
+    );
     ctx.connections
-        .authorize(&conn.id, &user_a.id, WorkspaceRole::VIEWER)
+        .authorize(&conn_granted.id, &viewer.id, ConnectionRole::VIEWER)
         .await
         .unwrap();
     assert!(
         ctx.connections
-            .authorize(&conn.id, &user_a.id, WorkspaceRole::EDITOR)
+            .authorize(&conn_granted.id, &viewer.id, ConnectionRole::EDITOR)
             .await
             .is_err()
     );
     assert!(
         !ctx.folders
-            .list(&conn.id, &user_a.id)
+            .list(&conn_granted.id, &viewer.id)
             .await
             .unwrap()
             .is_empty()
@@ -222,7 +251,7 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         ctx.folders
             .update(
                 &folder.id,
-                &user_a.id,
+                &viewer.id,
                 UpdateFolder {
                     title: "Denied Rename".into(),
                 },
@@ -231,34 +260,34 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
             .is_err()
     );
 
-    // User B: Workspace VIEWER, Connection EDITOR -> elevated to EDITOR on this connection & its folders (not ADMIN).
+    // Editor User: Workspace MEMBER + Connection EDITOR -> can edit folders, but not admin the connection.
     ctx.roles
         .create(CreateUserRole {
-            user_id: user_b.id.clone(),
+            user_id: editor.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
-            role: "VIEWER".into(),
+            role: "MEMBER".into(),
         })
         .await
         .unwrap();
     ctx.roles
         .create(CreateUserRole {
-            user_id: user_b.id.clone(),
+            user_id: editor.id.clone(),
             entity_type: "CONNECTION".into(),
-            entity_id: conn.id.clone(),
+            entity_id: conn_granted.id.clone(),
             role: "EDITOR".into(),
         })
         .await
         .unwrap();
-    ctx.workspaces.select(&ws.id, &user_b.id).await.unwrap();
+    ctx.workspaces.select(&ws.id, &editor.id).await.unwrap();
 
     ctx.connections
-        .authorize(&conn.id, &user_b.id, WorkspaceRole::EDITOR)
+        .authorize(&conn_granted.id, &editor.id, ConnectionRole::EDITOR)
         .await
         .unwrap();
     assert!(
         ctx.connections
-            .authorize(&conn.id, &user_b.id, WorkspaceRole::ADMIN)
+            .authorize_admin(&conn_granted.id, &editor.id)
             .await
             .is_err()
     );
@@ -266,7 +295,7 @@ async fn connection_roles_override_workspace_role_and_folders_inherit_connection
         .folders
         .update(
             &folder.id,
-            &user_b.id,
+            &editor.id,
             UpdateFolder {
                 title: "Renamed by Connection Editor".into(),
             },

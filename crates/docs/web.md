@@ -56,7 +56,7 @@
 - **Auth:** Global Admin (`auth_middleware` + `global_admin_middleware`)
 - **Body:** `CreateUserRole`
 - **Returns:** `UserRole`
-- **Description:** Assigns or replaces a scoped role for a user on a workspace (`VIEWER`, `EDITOR`, `ADMIN`) or connection (`VIEWER`, `EDITOR`).
+- **Description:** Assigns or replaces a scoped role for a user on a workspace (`MEMBER`, `ADMIN`) or connection (`VIEWER`, `EDITOR`).
 
 ### Get Role Options
 - **Endpoint:** `GET /roles/options`

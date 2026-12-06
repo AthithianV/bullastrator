@@ -15,7 +15,7 @@ use bullastrator_core::{
     services::job::JobService,
     state::AppState,
 };
-use bullastrator_storage::models::WorkspaceRole;
+use bullastrator_storage::models::ConnectionRole;
 
 pub(crate) async fn list_jobs(
     State(state): State<AppState>,
@@ -28,7 +28,7 @@ pub(crate) async fn list_jobs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::VIEWER,
+        ConnectionRole::VIEWER,
     )
     .await?;
     Ok(Json(
@@ -54,7 +54,7 @@ pub(crate) async fn get_job(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::VIEWER,
+        ConnectionRole::VIEWER,
     )
     .await?;
     Ok(Json(
@@ -73,7 +73,7 @@ pub(crate) async fn job_logs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::VIEWER,
+        ConnectionRole::VIEWER,
     )
     .await?;
     Ok(Json(s.get_job_logs_service(queue, job_id).await?))
@@ -90,7 +90,7 @@ pub(crate) async fn add_jobs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(s.add_job_to_queue_service(queue, jobs).await?))
@@ -107,7 +107,7 @@ pub(crate) async fn job_data(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::VIEWER,
+        ConnectionRole::VIEWER,
     )
     .await?;
     Ok(Json(
@@ -127,7 +127,7 @@ pub(crate) async fn job_counts(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::VIEWER,
+        ConnectionRole::VIEWER,
     )
     .await?;
     Ok(Json(
@@ -147,7 +147,7 @@ pub(crate) async fn update_job(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(
@@ -166,7 +166,7 @@ pub(crate) async fn retry_jobs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(
@@ -186,7 +186,7 @@ pub(crate) async fn promote_jobs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(s.promote_jobs_service(queue, r.job_ids).await?))
@@ -203,7 +203,7 @@ pub(crate) async fn delete_jobs(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(
@@ -223,7 +223,7 @@ pub(crate) async fn retry_all(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(
@@ -242,7 +242,7 @@ pub(crate) async fn promote_all(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(s.promote_all_jobs_service(queue).await?))
@@ -259,7 +259,7 @@ pub(crate) async fn delete_state(
         &redis_connection,
         &state.connections,
         &user.id,
-        WorkspaceRole::EDITOR,
+        ConnectionRole::EDITOR,
     )
     .await?;
     Ok(Json(

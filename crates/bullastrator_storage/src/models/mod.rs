@@ -11,7 +11,9 @@ pub mod user_role;
 pub mod workspace;
 pub mod workspace_members;
 
-pub use connection::{Connection, ConnectionDetails, CreateConnection, UpdateConnection};
+pub use connection::{
+    Connection, ConnectionDetails, ConnectionRole, CreateConnection, UpdateConnection,
+};
 pub use folder::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 pub use folder_queue::FolderQueue;
 pub use queue::{ConnectionWithQueues, Queue};

@@ -90,7 +90,7 @@ pub async fn start_health_check(
         .authorize(
             &connection_id,
             &user_id,
-            bullastrator_storage::models::WorkspaceRole::VIEWER,
+            bullastrator_storage::models::ConnectionRole::VIEWER,
         )
         .await
         .map_err(|error| error.to_string())?;

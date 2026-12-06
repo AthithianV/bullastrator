@@ -5,8 +5,9 @@ use tokio::time::timeout;
 
 use bullastrator_storage::{
     models::{
-        Connection, ConnectionDetails, ConnectionWithQueues, CreateConnection, UpdateConnection,
-        WorkspacePermissionError, WorkspaceRole, connection::InsecureConnectionCredentials,
+        Connection, ConnectionDetails, ConnectionRole, ConnectionWithQueues, CreateConnection,
+        UpdateConnection, WorkspacePermissionError, WorkspaceRole,
+        connection::InsecureConnectionCredentials,
     },
     repositories::ConnectionRepository,
 };
@@ -34,12 +35,11 @@ impl ConnectionService {
         self.workspaces.active_id(user_id).await
     }
 
-    pub async fn authorize(
+    async fn connection_in_active_workspace(
         &self,
         connection_id: &str,
         user_id: &str,
-        required_role: WorkspaceRole,
-    ) -> Result<Connection> {
+    ) -> Result<(String, Connection)> {
         let workspace_id = self.active_workspace(user_id).await?;
         let connection = self
             .repository
@@ -49,6 +49,28 @@ impl ConnectionService {
         if connection.workspace_id != workspace_id {
             bail!("Connection does not belong to the active workspace");
         }
+        Ok((workspace_id, connection))
+    }
+
+    pub async fn authorize_admin(&self, connection_id: &str, user_id: &str) -> Result<Connection> {
+        let (workspace_id, connection) = self
+            .connection_in_active_workspace(connection_id, user_id)
+            .await?;
+        self.workspaces
+            .check_permission(&workspace_id, user_id, WorkspaceRole::ADMIN)
+            .await?;
+        Ok(connection)
+    }
+
+    pub async fn authorize(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+        required_role: ConnectionRole,
+    ) -> Result<Connection> {
+        let (workspace_id, connection) = self
+            .connection_in_active_workspace(connection_id, user_id)
+            .await?;
 
         if self.workspaces.is_global_admin(user_id).await? {
             return Ok(connection);
@@ -60,31 +82,20 @@ impl ConnectionService {
             .await?
             .ok_or(WorkspacePermissionError::NotMember)?;
 
-        if required_role == WorkspaceRole::ADMIN {
-            if workspace_role != WorkspaceRole::ADMIN {
-                return Err(WorkspacePermissionError::InsufficientRole {
-                    required: WorkspaceRole::ADMIN.to_string(),
-                    actual: workspace_role.to_string(),
-                }
-                .into());
-            }
+        if workspace_role == WorkspaceRole::ADMIN {
             return Ok(connection);
         }
 
         let connection_role = self
             .repository
             .get_user_role(connection_id, user_id)
-            .await?;
-        let effective_role = match connection_role {
-            Some(WorkspaceRole::ADMIN) => WorkspaceRole::EDITOR,
-            Some(role) => role,
-            None => workspace_role,
-        };
+            .await?
+            .ok_or(WorkspacePermissionError::NoConnectionAccess)?;
 
-        if effective_role.level() < required_role.level() {
+        if connection_role.level() < required_role.level() {
             return Err(WorkspacePermissionError::InsufficientRole {
                 required: required_role.to_string(),
-                actual: effective_role.to_string(),
+                actual: connection_role.to_string(),
             }
             .into());
         }
@@ -148,20 +159,44 @@ impl ConnectionService {
         Ok(connection)
     }
 
+    async fn has_all_connections_access(&self, workspace_id: &str, user_id: &str) -> Result<bool> {
+        if self.workspaces.is_global_admin(user_id).await? {
+            return Ok(true);
+        }
+        let role = self
+            .workspaces
+            .get_user_role(workspace_id, user_id)
+            .await?
+            .ok_or(WorkspacePermissionError::NotMember)?;
+        Ok(role == WorkspaceRole::ADMIN)
+    }
+
     pub async fn list(&self, user_id: &str) -> Result<Vec<Connection>> {
         let workspace_id = self.active_workspace(user_id).await?;
-        self.workspaces
-            .check_permission(&workspace_id, user_id, WorkspaceRole::VIEWER)
-            .await?;
-        self.repository.get_all(&workspace_id).await
+        if self
+            .has_all_connections_access(&workspace_id, user_id)
+            .await?
+        {
+            self.repository.get_all(&workspace_id).await
+        } else {
+            self.repository
+                .get_all_for_user(&workspace_id, user_id)
+                .await
+        }
     }
 
     pub async fn list_queues(&self, user_id: &str) -> Result<Vec<ConnectionWithQueues>> {
         let workspace_id = self.active_workspace(user_id).await?;
-        self.workspaces
-            .check_permission(&workspace_id, user_id, WorkspaceRole::VIEWER)
-            .await?;
-        self.repository.get_all_queues(&workspace_id).await
+        if self
+            .has_all_connections_access(&workspace_id, user_id)
+            .await?
+        {
+            self.repository.get_all_queues(&workspace_id).await
+        } else {
+            self.repository
+                .get_all_queues_for_user(&workspace_id, user_id)
+                .await
+        }
     }
 
     pub async fn get(
@@ -170,7 +205,7 @@ impl ConnectionService {
         user_id: &str,
     ) -> Result<Option<ConnectionDetails>> {
         match self
-            .authorize(connection_id, user_id, WorkspaceRole::VIEWER)
+            .authorize(connection_id, user_id, ConnectionRole::VIEWER)
             .await
         {
             Ok(_) => self.repository.get_details_by_id(connection_id).await,
@@ -185,8 +220,7 @@ impl ConnectionService {
         user_id: &str,
         request: UpdateConnection,
     ) -> Result<Connection> {
-        self.authorize(connection_id, user_id, WorkspaceRole::ADMIN)
-            .await?;
+        self.authorize_admin(connection_id, user_id).await?;
         let mut request = request;
         if request.password.is_some() {
             request.password = encrypt_password(request.password)?;
@@ -195,8 +229,7 @@ impl ConnectionService {
     }
 
     pub async fn delete(&self, connection_id: &str, user_id: &str) -> Result<u64> {
-        self.authorize(connection_id, user_id, WorkspaceRole::ADMIN)
-            .await?;
+        self.authorize_admin(connection_id, user_id).await?;
         self.repository.delete(connection_id).await
     }
 }
