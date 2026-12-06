@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Boxes, LoaderCircle } from "@lucide/svelte";
+    import { Boxes, LoaderCircle, Lock } from "@lucide/svelte";
     import * as Card from "ui/card";
     import { Button } from "ui/button";
     import {
@@ -9,10 +9,13 @@
     import WorkspaceForm from "./WorkspaceForm.svelte";
 
     import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
+    import { useGetSession } from "$lib/features/user/hooks/user.hooks";
     import Badge from "components/ui/badge/badge.svelte";
+    import { runtime } from "shared/runtime";
 
     const activeWorkspace = useGetActiveWorkspace();
     const workspaces = useGetWorkspaces();
+    const session = useGetSession();
 
     let { children } = $props();
 
@@ -20,6 +23,9 @@
         useSetActiveWorkspace();
 
     const hasWorkspaces = $derived((workspaces.data ?? []).length > 0);
+    const isGlobalAdmin = $derived(
+        !runtime.isWeb || session.data?.role === "GLOBAL_ADMIN",
+    );
 
     async function selectWorkspace(workspaceId: string) {
         await setActiveWorkspace(workspaceId);
@@ -27,7 +33,7 @@
 </script>
 
 <div class="w-full h-full min-w-0">
-    {#if activeWorkspace.isLoading || workspaces.isLoading}
+    {#if activeWorkspace.isLoading || workspaces.isLoading || (runtime.isWeb && session.isLoading)}
         <div
             class="h-full w-full bg-background rounded-lg flex justify-center items-center"
         >
@@ -52,26 +58,48 @@
                         <div
                             class="mx-auto mb-5 flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20"
                         >
-                            <Boxes class="size-6" strokeWidth={1.8} />
+                            {#if !hasWorkspaces && !isGlobalAdmin}
+                                <Lock class="size-6" strokeWidth={1.8} />
+                            {:else}
+                                <Boxes class="size-6" strokeWidth={1.8} />
+                            {/if}
                         </div>
                         <p
                             class="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary"
                         >
-                            {hasWorkspaces ? "Welcome back" : "Get started"}
+                            {#if hasWorkspaces}
+                                Welcome back
+                            {:else if isGlobalAdmin}
+                                Get started
+                            {:else}
+                                Workspace required
+                            {/if}
                         </p>
                         <h1
                             class="text-3xl font-semibold tracking-tight sm:text-4xl"
                         >
-                            {hasWorkspaces
-                                ? "Choose a workspace"
-                                : "Create your first workspace"}
+                            {#if hasWorkspaces}
+                                Choose a workspace
+                            {:else if isGlobalAdmin}
+                                Create your first workspace
+                            {:else}
+                                No workspace access
+                            {/if}
                         </h1>
                         <p
                             class="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base"
                         >
-                            {hasWorkspaces
-                                ? "Select a workspace to continue where you left off."
-                                : "A workspace keeps your connections, queues, jobs, and tabs organized in one focused place."}
+                            {#if hasWorkspaces}
+                                Select a workspace to continue where you left
+                                off.
+                            {:else if isGlobalAdmin}
+                                A workspace keeps your connections, queues,
+                                jobs, and tabs organized in one focused place.
+                            {:else}
+                                You do not have access to any workspace yet. Ask
+                                a global administrator to assign you to a
+                                workspace.
+                            {/if}
                         </p>
                     </div>
 
@@ -80,9 +108,9 @@
                             class="overflow-hidden border shadow-sm bg-background"
                         >
                             <Card.Header class="border-b bg-muted/20 ">
-                                <Card.Title class="text-base"
-                                    >Your workspaces</Card.Title
-                                >
+                                <Card.Title class="text-base">
+                                    Your workspaces
+                                </Card.Title>
                                 <Card.Description>
                                     Choose one to open the Bullastrator
                                     workspace.
@@ -109,8 +137,9 @@
                                         <span class="min-w-0 flex-1">
                                             <span
                                                 class="block truncate font-medium"
-                                                >{workspace.name}</span
                                             >
+                                                {workspace.name}
+                                            </span>
                                             <Badge
                                                 class="mt-1 px-2 text-black block text-xs uppercase tracking-wide"
                                             >
@@ -126,7 +155,7 @@
                                 {/each}
                             </Card.Content>
                         </Card.Root>
-                    {:else}
+                    {:else if isGlobalAdmin}
                         <div class="rounded-2xl">
                             <WorkspaceForm onComplete={() => {}} />
                         </div>

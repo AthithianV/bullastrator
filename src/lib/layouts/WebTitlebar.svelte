@@ -7,8 +7,16 @@
     import ThemeToggler from "$lib/shared/components/actions/ThemeToggler.svelte";
     import UserManagementPanel from "$lib/features/user/components/UserManagementPanel.svelte";
     import Button from "shared/components/ui/button/button.svelte";
-    import { useLogout } from "$lib/features/user/hooks/user.hooks";
+    import {
+        useGetSession,
+        useLogout,
+    } from "$lib/features/user/hooks/user.hooks";
+    import { runtime } from "shared/runtime";
 
+    const session = useGetSession();
+    const isGlobalAdmin = $derived(
+        !runtime.isWeb || session.data?.role === "GLOBAL_ADMIN",
+    );
     const { mutateAsync: logout } = useLogout();
     let isLoggingOut = $state(false);
 
@@ -33,7 +41,9 @@
     <QueueSearch />
     <div class="flex items-center h-full gap-1 px-2">
         <ThemeToggler />
-        <UserManagementPanel />
+        {#if isGlobalAdmin}
+            <UserManagementPanel />
+        {/if}
         <Button
             variant="ghost"
             size="icon"

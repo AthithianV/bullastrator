@@ -35,7 +35,7 @@
 - **Auth:** Authenticated (`auth_middleware`)
 - **Params:** None
 - **Returns:** `AuthenticatedUser`
-- **Description:** Validates the current session cookie and returns the authenticated user ID.
+- **Description:** Validates the current session cookie and returns the authenticated user ID and global role (`USER` or `GLOBAL_ADMIN`).
 
 ### List Users
 - **Endpoint:** `GET /users`

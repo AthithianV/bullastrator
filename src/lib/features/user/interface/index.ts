@@ -49,6 +49,7 @@ export interface AuthResponse {
 
 export interface AuthenticatedSession {
   id: string;
+  role: "USER" | "GLOBAL_ADMIN";
 }
 
 export interface LogoutResponse {
