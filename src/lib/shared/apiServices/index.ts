@@ -1,5 +1,3 @@
-import { PUBLIC_API_URL } from "$env/static/public";
-import { getRuntimeConfig } from "shared/runtime";
 import { JOB_ROUTES } from "./jobs";
 import { QUEUE_ROUTES } from "./queues";
 import { TAB_ROUTES } from "./tabs";
@@ -9,16 +7,12 @@ import { CONNECTION_ROUTES } from "./connection";
 import { FOLDER_ROUTES } from "./folder";
 
 function resolveApiBaseUrl(): string {
-  const runtimeConfig = getRuntimeConfig();
-
-  if (runtimeConfig && typeof runtimeConfig.apiUrl === "string") {
-    return runtimeConfig.apiUrl.replace(/\/$/, "");
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin.replace(/\/$/, "");
   }
 
-  return (PUBLIC_API_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+  return "http://127.0.0.1:3000";
 }
-
-const apiBaseUrl = resolveApiBaseUrl();
 
 export type CommandArgs = Record<string, any>;
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
@@ -60,7 +54,7 @@ export async function callWebApi<T>(cmd: string, args: CommandArgs): Promise<T> 
           .map(([key, value]) => [key, String(value)]),
       ).toString()
     : "";
-  const path = `${apiBaseUrl}${route.path(args)}${queryString ? `?${queryString}` : ""}`;
+  const path = `${resolveApiBaseUrl()}${route.path(args)}${queryString ? `?${queryString}` : ""}`;
   const body = route.body?.(args);
 
   const response = await fetch(path, {
