@@ -1,10 +1,9 @@
-use std::collections::HashSet;
 use std::net::SocketAddr;
 
 use anyhow::Result;
 use axum::{
     Router,
-    http::{HeaderName, HeaderValue, Method, header},
+    http::{HeaderName, Method, header},
     middleware,
 };
 use bullastrator_core::state::AppState;
@@ -32,10 +31,8 @@ pub async fn serve_with_config(
     config: WebServerConfig,
 ) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let origins = build_allowed_origins(address, &config);
 
     let cors = CorsLayer::new()
-        .allow_origin(origins)
         .allow_credentials(true)
         .allow_methods([
             Method::GET,
@@ -78,56 +75,4 @@ pub async fn serve_with_config(
     )
     .await?;
     Ok(())
-}
-
-fn build_allowed_origins(address: SocketAddr, config: &WebServerConfig) -> Vec<HeaderValue> {
-    let mut candidates = vec![
-        "http://localhost:1420".to_string(),
-        "http://127.0.0.1:1420".to_string(),
-        "http://localhost:5173".to_string(),
-        "http://127.0.0.1:5173".to_string(),
-        "http://localhost:4173".to_string(),
-        "http://127.0.0.1:4173".to_string(),
-        format!("http://localhost:{}", address.port()),
-        format!("http://127.0.0.1:{}", address.port()),
-    ];
-
-    if !address.ip().is_unspecified() {
-        candidates.push(format!("http://{address}"));
-    }
-
-    for origin in &config.allowed_origins {
-        if let Some(parsed) = extract_origin(origin) {
-            candidates.push(parsed);
-        } else if !origin.trim().is_empty() {
-            tracing::warn!(origin = %origin, "ignoring invalid CORS origin");
-        }
-    }
-
-    let mut seen = HashSet::new();
-    let mut values = Vec::new();
-    for origin in candidates {
-        if seen.insert(origin.clone()) {
-            match HeaderValue::from_str(&origin) {
-                Ok(value) => values.push(value),
-                Err(error) => {
-                    tracing::warn!(origin = %origin, %error, "ignoring invalid CORS header value");
-                }
-            }
-        }
-    }
-    values
-}
-
-pub fn extract_origin(url: &str) -> Option<String> {
-    let trimmed = url.trim();
-    let (scheme, rest) = trimmed.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return None;
-    }
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() {
-        return None;
-    }
-    Some(format!("{}://{}", scheme.to_ascii_lowercase(), authority))
 }
