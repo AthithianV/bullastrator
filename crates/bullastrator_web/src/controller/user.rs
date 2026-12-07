@@ -1,5 +1,8 @@
 use crate::{controller::ApiResult, models::user::AuthenticatedUser};
-use axum::{Json, extract::{Path, State}};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use axum_extra::extract::{
     CookieJar,
     cookie::{Cookie, SameSite},
@@ -15,7 +18,8 @@ pub(crate) async fn register(
     Json(request): Json<RegisterRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.register(request).await?;
-    Ok((jar.add(session_cookie(&response.token)), Json(response)))
+    let cookie = session_cookie(&response.token, state.settings.secure_cookies);
+    Ok((jar.add(cookie), Json(response)))
 }
 
 pub(crate) async fn login(
@@ -24,7 +28,8 @@ pub(crate) async fn login(
     Json(request): Json<LoginRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.login(request).await?;
-    Ok((jar.add(session_cookie(&response.token)), Json(response)))
+    let cookie = session_cookie(&response.token, state.settings.secure_cookies);
+    Ok((jar.add(cookie), Json(response)))
 }
 
 pub(crate) async fn logout(
@@ -36,17 +41,24 @@ pub(crate) async fn logout(
         .map(|cookie| cookie.value().to_owned())
         .unwrap_or_default();
     let revoked = state.users.logout(&token).await?;
+    let removal = Cookie::build(("session", ""))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .secure(state.settings.secure_cookies)
+        .build();
     Ok((
-        jar.remove(Cookie::build(("session", "")).path("/").build()),
+        jar.remove(removal),
         Json(serde_json::json!({"revoked": revoked})),
     ))
 }
 
-fn session_cookie(token: &str) -> Cookie<'static> {
+fn session_cookie(token: &str, secure: bool) -> Cookie<'static> {
     Cookie::build(("session", token.to_owned()))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
+        .secure(secure)
         .build()
 }
 
@@ -65,7 +77,8 @@ pub(crate) async fn list_users(
 pub(crate) async fn list_roles(
     State(state): State<AppState>,
     query: axum::extract::Query<std::collections::HashMap<String, String>>,
-) -> ApiResult<Json<bullastrator_storage::models::Paginated<bullastrator_storage::models::UserRole>>> {
+) -> ApiResult<Json<bullastrator_storage::models::Paginated<bullastrator_storage::models::UserRole>>>
+{
     let offset = query
         .get("offset")
         .and_then(|value| value.parse().ok())
@@ -100,20 +113,23 @@ pub(crate) async fn create_role(
 }
 
 pub(crate) async fn get_role(
-    State(state): State<AppState>, Path(role_id): Path<String>,
+    State(state): State<AppState>,
+    Path(role_id): Path<String>,
 ) -> ApiResult<Json<bullastrator_storage::models::UserRole>> {
     Ok(Json(state.roles.get(&role_id).await?))
 }
 
 pub(crate) async fn update_role(
-    State(state): State<AppState>, Path(role_id): Path<String>,
+    State(state): State<AppState>,
+    Path(role_id): Path<String>,
     Json(request): Json<bullastrator_storage::models::UpdateUserRole>,
 ) -> ApiResult<Json<bullastrator_storage::models::UserRole>> {
     Ok(Json(state.roles.update(&role_id, request).await?))
 }
 
 pub(crate) async fn delete_role(
-    State(state): State<AppState>, Path(role_id): Path<String>,
+    State(state): State<AppState>,
+    Path(role_id): Path<String>,
 ) -> ApiResult<Json<u64>> {
     Ok(Json(state.roles.delete(&role_id).await?))
 }
@@ -121,8 +137,13 @@ pub(crate) async fn delete_role(
 pub(crate) async fn role_options(
     State(state): State<AppState>,
     query: axum::extract::Query<std::collections::HashMap<String, String>>,
-) -> ApiResult<Json<bullastrator_storage::models::Paginated<bullastrator_storage::models::RoleEntityOption>>> {
-    let entity_type = query.get("entityType").map(String::as_str).unwrap_or("WORKSPACE");
+) -> ApiResult<
+    Json<bullastrator_storage::models::Paginated<bullastrator_storage::models::RoleEntityOption>>,
+> {
+    let entity_type = query
+        .get("entityType")
+        .map(String::as_str)
+        .unwrap_or("WORKSPACE");
     let user_id = query.get("userId").map(String::as_str).unwrap_or_default();
     let offset = query
         .get("offset")

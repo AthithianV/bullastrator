@@ -1,6 +1,8 @@
+use std::net::{IpAddr, SocketAddr};
+
 use axum::{
     body::Body,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{Request, StatusCode},
     middleware::Next,
     response::Response,
@@ -9,6 +11,42 @@ use axum_extra::extract::CookieJar;
 use bullastrator_core::state::AppState;
 
 use crate::models::{user::AuthenticatedUser, workspace::RequiredWorkspaceRole};
+
+pub async fn vpn_restriction_middleware(
+    State(state): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if state.settings.vpn_restricted {
+        if let Some(ConnectInfo(addr)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
+            if !is_private_or_vpn_ip(addr.ip()) {
+                tracing::warn!(remote_ip = %addr.ip(), "blocked request from non-private IP");
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
+    }
+
+    Ok(next.run(request).await)
+}
+
+pub fn is_private_or_vpn_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || is_cgnat
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_private_or_vpn_ip(IpAddr::V4(mapped));
+            }
+            let segments = v6.segments();
+            let is_ula = (segments[0] & 0xfe00) == 0xfc00;
+            let is_link_local = (segments[0] & 0xffc0) == 0xfe80;
+            v6.is_loopback() || is_ula || is_link_local
+        }
+    }
+}
 
 pub async fn auth_middleware(
     State(state): State<AppState>,

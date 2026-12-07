@@ -3,6 +3,10 @@ name = "bullastrator-cli"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+name = "bullastrator_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "bullastrator"
 path = "src/main.rs"

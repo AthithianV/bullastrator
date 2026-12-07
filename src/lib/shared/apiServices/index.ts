@@ -1,4 +1,5 @@
 import { PUBLIC_API_URL } from "$env/static/public";
+import { getRuntimeConfig } from "shared/runtime";
 import { JOB_ROUTES } from "./jobs";
 import { QUEUE_ROUTES } from "./queues";
 import { TAB_ROUTES } from "./tabs";
@@ -7,7 +8,17 @@ import { WORKSPACE_ROUTES } from "./workspace";
 import { CONNECTION_ROUTES } from "./connection";
 import { FOLDER_ROUTES } from "./folder";
 
-const apiBaseUrl = (PUBLIC_API_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+function resolveApiBaseUrl(): string {
+  const runtimeConfig = getRuntimeConfig();
+
+  if (runtimeConfig && typeof runtimeConfig.apiUrl === "string") {
+    return runtimeConfig.apiUrl.replace(/\/$/, "");
+  }
+
+  return (PUBLIC_API_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+}
+
+const apiBaseUrl = resolveApiBaseUrl();
 
 export type CommandArgs = Record<string, any>;
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
