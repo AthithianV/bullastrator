@@ -8,6 +8,18 @@
     import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
     import TooltipProvider from "ui/tooltip/tooltip-provider.svelte";
     import ConfirmActionDialog from "$lib/shared/components/ConfirmActionDialog.svelte";
+    import { getRuntimeConfig } from "shared/runtime";
+
+    if (browser) {
+        const themeColor = getRuntimeConfig()?.themeColor?.trim();
+        if (themeColor && themeColor.toUpperCase() !== "#00CADB") {
+            document.documentElement.style.setProperty("--primary", themeColor);
+            document.documentElement.style.setProperty(
+                "--accent-foreground",
+                themeColor,
+            );
+        }
+    }
 
     const queryClient = new QueryClient({
         defaultOptions: {
