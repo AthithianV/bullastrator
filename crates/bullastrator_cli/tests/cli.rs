@@ -1,7 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use anyhow::Result;
-use bullastrator_cli::cli::{Command, SetupOverrides, StartOptions, parse_args};
+use bullastrator_cli::cli::{Command, SetupOverrides, StartOptions, UpdateOptions, parse_args};
 
 fn parse(parts: &[&str]) -> Result<Command> {
     parse_args(parts.iter().map(|s| (*s).to_string()))
@@ -14,8 +14,6 @@ fn parses_start_with_overrides() {
         "--bind",
         "0.0.0.0",
         "--port=8080",
-        "--backend-url",
-        "https://queues.example.com",
         "--non-interactive",
         "--vpn-restricted",
     ])
@@ -38,7 +36,28 @@ fn parses_start_with_overrides() {
 }
 
 #[test]
+fn parses_update_flags() {
+    let cmd = parse(&[
+        "update",
+        "--check",
+        "--force",
+        "--manifest-url=https://mirror.example.com/cli-latest.json",
+    ])
+    .unwrap();
+
+    assert_eq!(
+        cmd,
+        Command::Update(UpdateOptions {
+            check: true,
+            force: true,
+            manifest_url: Some("https://mirror.example.com/cli-latest.json".to_string()),
+        })
+    );
+}
+
+#[test]
 fn rejects_zero_port_and_unknown_commands() {
     assert!(parse(&["start", "--port", "0"]).is_err());
     assert!(parse(&["unknown"]).is_err());
+    assert!(parse(&["update", "--unknown"]).is_err());
 }

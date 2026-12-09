@@ -2,7 +2,21 @@
 
 `bullastrator` is a single binary that embeds the SvelteKit web UI and runs the Rust Axum API server, SQLite storage, and AES-256-GCM credential encryption.
 
-## 1. Build the Binary
+## 1. Install on a VM
+
+Install the latest release binary into `/usr/local/bin` (or `~/.local/bin` if `sudo` is unavailable):
+
+```bash
+curl -fsSL https://github.com/AthithianV/bullastrator/releases/latest/download/install.sh | sh
+```
+
+You can also customize the install location or pin a version:
+
+```bash
+curl -fsSL https://github.com/AthithianV/bullastrator/releases/latest/download/install.sh | sh -s -- --bin-dir "$HOME/.local/bin" --version v0.2.5
+```
+
+### Building from source (optional)
 
 Build the SvelteKit static frontend first so `bullastrator-web` embeds the `build/` bundle into the binary, then compile `bullastrator-cli`:
 
@@ -17,7 +31,7 @@ The compiled binary is at `crates/target/release/bullastrator`.
 
 ## 2. First-Run Setup on the VM
 
-Copy `bullastrator` to `/usr/local/bin/bullastrator` (or another directory in `$PATH`) and run:
+Run:
 
 ```bash
 bullastrator start
@@ -31,9 +45,8 @@ On the first run (when no `config.json` exists), Bullastrator prompts for:
 - **Encryption key file path** (defaults to `encryption.key` alongside `config.json`)
 - **Theme color** (default `#00CADB`)
 - **VPN / private network restriction** (restricts requests to loopback, RFC1918 private, and `100.64.0.0/10` CGNAT/VPN IPs)
-- **Secure cookies** (enable when served over HTTPS)
 
-By default, the embedded frontend sends API requests to the same origin (`""`). If you need to point it at a separate API origin, pass `--backend-url <URL>`.
+By default, the embedded frontend sends API requests to the same origin.
 
 Choices are saved to `~/.config/bullastrator/config.json` (override with `--config <path>` or `BULLASTRATOR_CONFIG`).
 
@@ -53,13 +66,37 @@ bullastrator start --non-interactive \
   --port 3000
 ```
 
-## 3. Encryption Key Persistence on Headless VMs
+## 3. Updating on a VM
+
+Check whether a newer release is available:
+
+```bash
+bullastrator update --check
+```
+
+Download, SHA-256 verify, and atomically replace the installed `bullastrator` binary:
+
+```bash
+bullastrator update
+# or if installed in /usr/local/bin:
+sudo bullastrator update
+```
+
+If `bullastrator` is running as a `systemd` service, restart the service after updating:
+
+```bash
+sudo systemctl restart bullastrator
+```
+
+You can point `bullastrator update` at a custom release manifest using `--manifest-url <URL>` or `BULLASTRATOR_RELEASE_MANIFEST_URL`.
+
+## 4. Encryption Key Persistence on Headless VMs
 
 Headless Linux VMs typically lack an unlocked desktop keyring (`dbus-secret-service`), and Linux kernel keyrings (`keyutils`) are cleared on reboot. To prevent losing access to encrypted Redis passwords across restarts, `bullastrator` stores a 32-byte AES-256-GCM key in `encryption.key` (mode `0600`) next to `config.json`.
 
 You can also supply the key via the `BULLASTRATOR_ENCRYPTION_KEY` environment variable (base64-encoded 32 bytes), which takes precedence over the key file. Back up `encryption.key` alongside `bullastrator.db`.
 
-## 4. Running as a `systemd` Service
+## 5. Running as a `systemd` Service
 
 Create a dedicated user and initialize config once:
 

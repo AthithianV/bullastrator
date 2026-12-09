@@ -7,6 +7,7 @@ pub enum Command {
     Start(StartOptions),
     Init(InitOptions),
     Config(ConfigOptions),
+    Update(UpdateOptions),
     Help,
     Version,
 }
@@ -41,6 +42,13 @@ pub struct ConfigOptions {
     pub config_path: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpdateOptions {
+    pub check: bool,
+    pub force: bool,
+    pub manifest_url: Option<String>,
+}
+
 pub fn parse_args<I>(args: I) -> Result<Command>
 where
     I: IntoIterator<Item = String>,
@@ -56,6 +64,7 @@ where
         "start" => parse_start(&args[1..]),
         "init" | "configure" => parse_init(&args[1..]),
         "config" => parse_config(&args[1..]),
+        "update" => parse_update(&args[1..]),
         other => bail!("Unknown command or flag '{other}'. Run `bullastrator --help` for usage."),
     }
 }
@@ -129,6 +138,28 @@ fn parse_config(args: &[String]) -> Result<Command> {
         i += 1;
     }
     Ok(Command::Config(opts))
+}
+
+fn parse_update(args: &[String]) -> Result<Command> {
+    let mut opts = UpdateOptions::default();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--check" => opts.check = true,
+            "--force" => opts.force = true,
+            "--manifest-url" => {
+                opts.manifest_url = Some(next_value(args, &mut i, arg)?.to_string());
+            }
+            _ if arg.starts_with("--manifest-url=") => {
+                opts.manifest_url = Some(split_eq(arg).to_string());
+            }
+            _ => bail!("Unknown option '{arg}' for `update`. Run `bullastrator --help`."),
+        }
+        i += 1;
+    }
+    Ok(Command::Update(opts))
 }
 
 fn parse_override_arg(
@@ -230,6 +261,7 @@ COMMANDS:
     start       Start the Bullastrator web + API server (prompts on first run)
     init        Run interactive setup and write the config & encryption key files
     config      Show the resolved config path, key file status, and saved settings
+    update      Download and install the latest bullastrator release binary
     help        Show this help message
 
 OPTIONS (for start / init):
@@ -244,6 +276,11 @@ OPTIONS (for start / init):
         --vpn-restricted           Restrict access to loopback/private/VPN IPs
     -h, --help                     Print help information
     -V, --version                  Print version information
+
+OPTIONS (for update):
+        --check                    Only check whether a newer release is available
+        --force                    Reinstall even if already on the latest version
+        --manifest-url <URL>       Override cli-latest.json URL (or BULLASTRATOR_RELEASE_MANIFEST_URL)
 ",
         env!("CARGO_PKG_VERSION")
     );

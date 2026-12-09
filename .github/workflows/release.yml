@@ -82,3 +82,119 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
           includeUpdaterJson: true
+
+  build-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: "ubuntu-22.04"
+            target: "x86_64-unknown-linux-gnu"
+
+          - platform: "ubuntu-24.04-arm"
+            target: "aarch64-unknown-linux-gnu"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./crates -> target"
+
+      - name: Build embedded frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build bullastrator-cli binary
+        working-directory: crates
+        run: cargo build --release -p bullastrator-cli
+
+      - name: Package CLI archive and checksum
+        run: |
+          mkdir -p dist-cli
+          cp crates/target/release/bullastrator dist-cli/bullastrator
+          chmod 755 dist-cli/bullastrator
+          archive="bullastrator-${{ matrix.target }}.tar.gz"
+          tar -C dist-cli -czf "dist-cli/${archive}" bullastrator
+          (cd dist-cli && sha256sum "${archive}" > "${archive}.sha256")
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: |
+            dist-cli/bullastrator-${{ matrix.target }}.tar.gz
+            dist-cli/bullastrator-${{ matrix.target }}.tar.gz.sha256
+
+  publish-cli:
+    needs: [publish-tauri, build-cli]
+    if: ${{ !cancelled() && needs.build-cli.result == 'success' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: dist-cli
+          merge-multiple: true
+
+      - name: Prepare CLI manifest and installer
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cp scripts/install.sh dist-cli/install.sh
+          chmod 755 dist-cli/install.sh
+
+          python3 - <<'PY'
+          import glob, json, os
+
+          tag = os.environ["TAG"]
+          version = tag.lstrip("vV")
+          repo = os.environ["REPO"]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          assets = {}
+          for sha_path in sorted(glob.glob("dist-cli/bullastrator-*.tar.gz.sha256")):
+              filename = os.path.basename(sha_path).removesuffix(".sha256")
+              target = filename.removeprefix("bullastrator-").removesuffix(".tar.gz")
+              with open(sha_path, "r", encoding="utf-8") as fh:
+                  digest = fh.read().split()[0]
+              assets[target] = {
+                  "url": f"{base}/{filename}",
+                  "sha256": digest,
+              }
+
+          manifest = {"version": version, "assets": assets}
+          with open("dist-cli/cli-latest.json", "w", encoding="utf-8") as fh:
+              json.dump(manifest, fh, indent=2)
+              fh.write("\n")
+          PY
+
+      - name: Upload CLI assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "Bullastrator $TAG" --notes "Bullastrator CLI and Desktop release $TAG"
+          fi
+          gh release upload "$TAG" dist-cli/* --clobber

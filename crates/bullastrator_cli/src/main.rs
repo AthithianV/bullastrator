@@ -5,6 +5,7 @@ use bullastrator_cli::{
     cli::{Command, ConfigOptions, InitOptions, StartOptions, parse_args, print_help},
     config::{Config, apply_overrides, load_config, resolve_config_path, save_config},
     onboarding::run_onboarding,
+    updater::run_update,
 };
 use bullastrator_core::{
     state::{AppState, ServerSettings},
@@ -30,6 +31,7 @@ async fn main() -> Result<()> {
         }
         Command::Init(opts) => handle_init(opts),
         Command::Config(opts) => handle_config(opts),
+        Command::Update(opts) => run_update(opts).await,
         Command::Start(opts) => handle_start(opts).await,
     }
 }

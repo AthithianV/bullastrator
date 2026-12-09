@@ -6,11 +6,13 @@ use bullastrator_web::frontend::{
 fn injects_config_before_head_close_and_escapes_script_tags() {
     let html = "<!doctype html><html><head><title>App</title></head><body></body></html>";
     let config = FrontendRuntimeConfig {
-        theme_color: "#00CADB".to_string(),
+        theme_color: "#00CADB</script>".to_string(),
     };
 
     let result = inject_runtime_config(html, &config);
-    assert!(result.contains(r##"window.__BULLASTRATOR_CONFIG__={"apiUrl":"https://example.com<\/script>","themeColor":"#00CADB"};</script></head>"##));
+    assert!(result.contains(
+        r##"window.__BULLASTRATOR_CONFIG__={"themeColor":"#00CADB<\/script>"};</script></head>"##
+    ));
 }
 
 #[test]
