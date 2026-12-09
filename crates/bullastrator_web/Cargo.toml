@@ -1,9 +1,9 @@
 [package]
 name = "bullastrator-web"
-version = "0.1.0"
+version.workspace = true
 description = "Bullastrator Web - API layer."
-authors = ["Athithian"]
-edition = "2021"
+authors.workspace = true
+edition.workspace = true
 
 
 [lib]

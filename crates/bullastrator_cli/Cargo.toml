@@ -1,7 +1,8 @@
 [package]
 name = "bullastrator-cli"
-version = "0.2.5"
-edition = "2021"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
 
 [lib]
 name = "bullastrator_cli"

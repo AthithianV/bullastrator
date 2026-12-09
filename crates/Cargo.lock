@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-core"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-storage"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-web"
-version = "0.1.0"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "axum",
