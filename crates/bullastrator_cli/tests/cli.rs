@@ -42,6 +42,8 @@ fn parses_update_flags() {
         "--check",
         "--force",
         "--manifest-url=https://mirror.example.com/cli-latest.json",
+        "--pubkey",
+        "test-pubkey",
     ])
     .unwrap();
 
@@ -51,6 +53,7 @@ fn parses_update_flags() {
             check: true,
             force: true,
             manifest_url: Some("https://mirror.example.com/cli-latest.json".to_string()),
+            pubkey: Some("test-pubkey".to_string()),
         })
     );
 }

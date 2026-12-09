@@ -5,12 +5,18 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bullastrator_cli::updater::{
-    ReleaseAsset, ReleaseManifest, extract_binary_from_tar_gz, is_update_available,
-    replace_executable, select_asset, target_candidates_for, verify_sha256,
+    DEFAULT_PUBLIC_KEY, ReleaseAsset, ReleaseManifest, extract_binary_from_tar_gz,
+    is_update_available, replace_executable, select_asset, target_candidates_for,
+    verify_minisign_signature, verify_sha256,
 };
 use flate2::{Compression, write::GzEncoder};
 use sha2::{Digest, Sha256};
+
+const TEST_PAYLOAD: &[u8] = b"bullastrator-test-payload";
+const TEST_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFREJEODI0MUIxQ0E2QjcKUldTM3Bod2JKTmpiZnFqVGFIYXlMd0NZczJDMXJ1RXpyYTRFYXBBSXVPdnhXMC8wV2M0UlBsQkwK";
+const TEST_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTM3Bod2JKTmpiZmg3SDZJTWRyTGlJTTFLODgrREJJN0t5cElLblNrRURQNmtNN1V0eUxkeWZ1cUJ3YkJKWno4OWNjR3AxUXJmNHlqZUFhNG9ac1FCWlh1aXBlV3I0aEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzkxNjg3CWZpbGU6cGF5bG9hZC5iaW4KYlVaVlFFaFhwZDNmVGprUEVuSTJtRklDWDVsSGtZcmhFUm5nalVPYS96TWRYUXJOOVJFRldHMTNoRVNpRzh3YUI0d2owcjlCVlZmeU0rdytJOUt2QUE9PQo=";
 
 #[test]
 fn compares_semver_versions() {
@@ -29,6 +35,7 @@ fn selects_matching_target_asset() {
         ReleaseAsset {
             url: "https://example.com/x86_64.tar.gz".to_string(),
             sha256: "a".repeat(64),
+            signature: TEST_SIGNATURE.to_string(),
         },
     );
     let manifest = ReleaseManifest {
@@ -43,6 +50,22 @@ fn selects_matching_target_asset() {
 
     let missing = target_candidates_for("linux", "aarch64").unwrap();
     assert!(select_asset(&manifest, missing).is_err());
+}
+
+#[test]
+fn verifies_minisign_signature_and_rejects_tampering() {
+    verify_minisign_signature(TEST_PAYLOAD, TEST_SIGNATURE, TEST_PUBKEY).unwrap();
+
+    // Also supports raw unencoded minisign text.
+    let raw_pubkey = String::from_utf8(STANDARD.decode(TEST_PUBKEY).unwrap()).unwrap();
+    let raw_sig = String::from_utf8(STANDARD.decode(TEST_SIGNATURE).unwrap()).unwrap();
+    verify_minisign_signature(TEST_PAYLOAD, &raw_sig, &raw_pubkey).unwrap();
+
+    // Rejects modified data, mismatched key, and malformed/empty signatures.
+    assert!(verify_minisign_signature(b"tampered-payload", TEST_SIGNATURE, TEST_PUBKEY).is_err());
+    assert!(verify_minisign_signature(TEST_PAYLOAD, TEST_SIGNATURE, DEFAULT_PUBLIC_KEY).is_err());
+    assert!(verify_minisign_signature(TEST_PAYLOAD, "", TEST_PUBKEY).is_err());
+    assert!(verify_minisign_signature(TEST_PAYLOAD, "not-valid-base64!!!", TEST_PUBKEY).is_err());
 }
 
 #[test]

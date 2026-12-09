@@ -122,7 +122,10 @@ jobs:
         working-directory: crates
         run: cargo build --release -p bullastrator-cli
 
-      - name: Package CLI archive and checksum
+      - name: Package, hash, and sign CLI archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           mkdir -p dist-cli
           cp crates/target/release/bullastrator dist-cli/bullastrator
@@ -130,6 +133,7 @@ jobs:
           archive="bullastrator-${{ matrix.target }}.tar.gz"
           tar -C dist-cli -czf "dist-cli/${archive}" bullastrator
           (cd dist-cli && sha256sum "${archive}" > "${archive}.sha256")
+          npx --no-install tauri signer sign "dist-cli/${archive}"
 
       - name: Upload CLI artifact
         uses: actions/upload-artifact@v4
@@ -138,6 +142,7 @@ jobs:
           path: |
             dist-cli/bullastrator-${{ matrix.target }}.tar.gz
             dist-cli/bullastrator-${{ matrix.target }}.tar.gz.sha256
+            dist-cli/bullastrator-${{ matrix.target }}.tar.gz.sig
 
   publish-cli:
     needs: [publish-tauri, build-cli]
@@ -178,9 +183,13 @@ jobs:
               target = filename.removeprefix("bullastrator-").removesuffix(".tar.gz")
               with open(sha_path, "r", encoding="utf-8") as fh:
                   digest = fh.read().split()[0]
+              sig_path = f"dist-cli/{filename}.sig"
+              with open(sig_path, "r", encoding="utf-8") as fh:
+                  signature = fh.read().strip()
               assets[target] = {
                   "url": f"{base}/{filename}",
                   "sha256": digest,
+                  "signature": signature,
               }
 
           manifest = {"version": version, "assets": assets}

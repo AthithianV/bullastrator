@@ -47,6 +47,7 @@ pub struct UpdateOptions {
     pub check: bool,
     pub force: bool,
     pub manifest_url: Option<String>,
+    pub pubkey: Option<String>,
 }
 
 pub fn parse_args<I>(args: I) -> Result<Command>
@@ -154,6 +155,12 @@ fn parse_update(args: &[String]) -> Result<Command> {
             }
             _ if arg.starts_with("--manifest-url=") => {
                 opts.manifest_url = Some(split_eq(arg).to_string());
+            }
+            "--pubkey" => {
+                opts.pubkey = Some(next_value(args, &mut i, arg)?.to_string());
+            }
+            _ if arg.starts_with("--pubkey=") => {
+                opts.pubkey = Some(split_eq(arg).to_string());
             }
             _ => bail!("Unknown option '{arg}' for `update`. Run `bullastrator --help`."),
         }
@@ -281,6 +288,7 @@ OPTIONS (for update):
         --check                    Only check whether a newer release is available
         --force                    Reinstall even if already on the latest version
         --manifest-url <URL>       Override cli-latest.json URL (or BULLASTRATOR_RELEASE_MANIFEST_URL)
+        --pubkey <KEY>             Override Minisign public key (or BULLASTRATOR_UPDATE_PUBKEY)
 ",
         env!("CARGO_PKG_VERSION")
     );

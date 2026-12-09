@@ -74,7 +74,7 @@ Check whether a newer release is available:
 bullastrator update --check
 ```
 
-Download, SHA-256 verify, and atomically replace the installed `bullastrator` binary:
+Download, verify SHA-256 + Minisign signature (using the embedded release public key), and atomically replace the installed `bullastrator` binary:
 
 ```bash
 bullastrator update
@@ -88,7 +88,7 @@ If `bullastrator` is running as a `systemd` service, restart the service after u
 sudo systemctl restart bullastrator
 ```
 
-You can point `bullastrator update` at a custom release manifest using `--manifest-url <URL>` or `BULLASTRATOR_RELEASE_MANIFEST_URL`.
+You can point `bullastrator update` at a custom release manifest using `--manifest-url <URL>` or `BULLASTRATOR_RELEASE_MANIFEST_URL` (and `--pubkey <KEY>` or `BULLASTRATOR_UPDATE_PUBKEY` if using a fork keypair).
 
 ## 4. Encryption Key Persistence on Headless VMs
 

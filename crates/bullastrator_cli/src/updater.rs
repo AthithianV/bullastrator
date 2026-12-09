@@ -7,7 +7,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use flate2::read::GzDecoder;
+use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -19,6 +21,9 @@ pub const DEFAULT_MANIFEST_URL: &str =
     "https://github.com/AthithianV/bullastrator/releases/latest/download/cli-latest.json";
 const MANIFEST_URL_ENV: &str = "BULLASTRATOR_RELEASE_MANIFEST_URL";
 
+pub const DEFAULT_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1MTFBM0FBMDdEMTcwMDkKUldRSmNORUhxcU1SOVNveFBlODJJUkQzZ1kvdmlaUlR4QnNXZDk3ci9wYWhDZjA4d3lNTFh6aDUK";
+const PUBLIC_KEY_ENV: &str = "BULLASTRATOR_UPDATE_PUBKEY";
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ReleaseManifest {
     pub version: String,
@@ -29,6 +34,7 @@ pub struct ReleaseManifest {
 pub struct ReleaseAsset {
     pub url: String,
     pub sha256: String,
+    pub signature: String,
 }
 
 pub async fn run_update(opts: UpdateOptions) -> Result<()> {
@@ -87,6 +93,8 @@ pub async fn run_update(opts: UpdateOptions) -> Result<()> {
         .context("Failed reading downloaded archive")?;
 
     verify_sha256(&archive_bytes, &asset.sha256)?;
+    let public_key = resolve_public_key(opts.pubkey.as_deref());
+    verify_minisign_signature(&archive_bytes, &asset.signature, &public_key)?;
 
     let binary_name = if cfg!(windows) {
         "bullastrator.exe"
@@ -126,6 +134,24 @@ pub fn resolve_manifest_url(explicit: Option<&str>) -> String {
     }
 
     DEFAULT_MANIFEST_URL.to_string()
+}
+
+pub fn resolve_public_key(explicit: Option<&str>) -> String {
+    if let Some(key) = explicit {
+        let trimmed = key.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    if let Ok(env_key) = std::env::var(PUBLIC_KEY_ENV) {
+        let trimmed = env_key.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    DEFAULT_PUBLIC_KEY.to_string()
 }
 
 pub fn parse_version(raw: &str) -> Result<Version> {
@@ -181,6 +207,42 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
     }
 
     Ok(())
+}
+
+pub fn verify_minisign_signature(
+    bytes: &[u8],
+    signature_str: &str,
+    public_key_str: &str,
+) -> Result<()> {
+    let pubkey_text = decode_minisign_text(public_key_str, "Minisign public key")?;
+    let public_key = PublicKey::decode(&pubkey_text)
+        .map_err(|error| anyhow::anyhow!("Invalid Minisign public key: {error}"))?;
+
+    let signature_text = decode_minisign_text(signature_str, "Minisign signature")?;
+    let signature = Signature::decode(&signature_text)
+        .map_err(|error| anyhow::anyhow!("Invalid Minisign signature: {error}"))?;
+
+    public_key
+        .verify(bytes, &signature, true)
+        .map_err(|error| anyhow::anyhow!("Minisign signature verification failed: {error}"))?;
+
+    Ok(())
+}
+
+fn decode_minisign_text(raw: &str, label: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("{label} cannot be empty");
+    }
+
+    if trimmed.starts_with("untrusted comment:") {
+        return Ok(trimmed.to_string());
+    }
+
+    let decoded = STANDARD
+        .decode(trimmed)
+        .with_context(|| format!("Invalid base64 encoding in {label}"))?;
+    String::from_utf8(decoded).with_context(|| format!("{label} is not valid UTF-8"))
 }
 
 pub fn extract_binary_from_tar_gz(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>> {
