@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use anyhow::Result;
 use bullastrator_cli::{
-    cli::{Command, ConfigOptions, InitOptions, StartOptions, parse_args, print_help},
+    cli::{Command, ConfigOptions, InitOptions, StartOptions, parse_env_or_exit, print_help},
     config::{Config, apply_overrides, load_config, resolve_config_path, save_config},
     onboarding::run_onboarding,
     updater::run_update,
@@ -20,7 +20,7 @@ use bullastrator_web::{
 async fn main() -> Result<()> {
     init_tracing();
 
-    match parse_args(std::env::args().skip(1))? {
+    match parse_env_or_exit() {
         Command::Help => {
             print_help();
             Ok(())

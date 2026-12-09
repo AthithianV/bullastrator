@@ -33,6 +33,30 @@ fn parses_start_with_overrides() {
             },
         })
     );
+
+    let no_vpn = parse(&["start", "--no-vpn-restricted"]).unwrap();
+    assert_eq!(
+        no_vpn,
+        Command::Start(StartOptions {
+            overrides: SetupOverrides {
+                vpn_restricted: Some(false),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    );
+
+    let eq_vpn = parse(&["start", "--vpn-restricted=false"]).unwrap();
+    assert_eq!(
+        eq_vpn,
+        Command::Start(StartOptions {
+            overrides: SetupOverrides {
+                vpn_restricted: Some(false),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    );
 }
 
 #[test]
