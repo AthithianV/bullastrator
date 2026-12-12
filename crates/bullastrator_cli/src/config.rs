@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use bullastrator_storage::default_database_path;
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +14,17 @@ use crate::cli::SetupOverrides;
 pub const DEFAULT_THEME: &str = "#00CADB";
 pub const DEFAULT_PORT: u16 = 3000;
 const CONFIG_PATH_ENV: &str = "BULLASTRATOR_CONFIG";
+
+pub const THEME_PRESETS: &[(&str, &str)] = &[
+    ("Cyan (default)", "#00CADB"),
+    ("Blue", "#2196F3"),
+    ("Indigo", "#3F51B5"),
+    ("Purple", "#9C27B0"),
+    ("Teal", "#009688"),
+    ("Green", "#4CAF50"),
+    ("Red", "#F44336"),
+    ("Pink", "#E91E63"),
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Config {
@@ -58,6 +69,45 @@ pub fn default_db_path() -> PathBuf {
 
 pub fn default_theme_color() -> String {
     DEFAULT_THEME.to_string()
+}
+
+pub fn resolve_theme_color(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("Theme color cannot be empty");
+    }
+
+    if let Ok(index) = trimmed.parse::<usize>() {
+        if let Some((_, hex)) = index.checked_sub(1).and_then(|idx| THEME_PRESETS.get(idx)) {
+            return Ok((*hex).to_string());
+        }
+        bail!(
+            "Theme preset choice must be between 1 and {}",
+            THEME_PRESETS.len()
+        );
+    }
+
+    let normalized_name = trimmed.to_ascii_lowercase();
+    if normalized_name == "default" || normalized_name == "cyan" {
+        return Ok(DEFAULT_THEME.to_string());
+    }
+    for (label, hex) in THEME_PRESETS {
+        if label.eq_ignore_ascii_case(trimmed) {
+            return Ok((*hex).to_string());
+        }
+    }
+
+    let hex_body = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if (hex_body.len() == 3 || hex_body.len() == 6)
+        && hex_body.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Ok(format!("#{}", hex_body.to_ascii_uppercase()));
+    }
+
+    bail!(
+        "Invalid color '{raw}'. Choose a preset (1-{}) or enter a hex color like #00CADB",
+        THEME_PRESETS.len()
+    )
 }
 
 pub fn resolve_config_path(explicit: Option<&Path>) -> PathBuf {
@@ -143,10 +193,7 @@ pub fn apply_overrides(config: &mut Config, overrides: &SetupOverrides) -> Resul
         config.encryption_key_path = encryption_key_path.clone();
     }
     if let Some(theme_color) = &overrides.theme_color {
-        let trimmed = theme_color.trim();
-        if !trimmed.is_empty() {
-            config.theme_color = trimmed.to_string();
-        }
+        config.theme_color = resolve_theme_color(theme_color)?;
     }
     if let Some(vpn_restricted) = overrides.vpn_restricted {
         config.vpn_restricted = vpn_restricted;

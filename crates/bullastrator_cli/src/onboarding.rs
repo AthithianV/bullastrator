@@ -8,7 +8,7 @@ use anyhow::Result;
 
 use crate::{
     cli::SetupOverrides,
-    config::{Config, apply_overrides},
+    config::{Config, THEME_PRESETS, apply_overrides, resolve_theme_color},
 };
 
 pub fn run_onboarding(
@@ -50,10 +50,10 @@ pub fn run_onboarding(
         ask_path("Encryption key file path", &base.encryption_key_path)?
     };
 
-    let theme_color = if let Some(color) = &overrides.theme_color {
-        color.trim().to_string()
+    let theme_color = if overrides.theme_color.is_some() {
+        base.theme_color.clone()
     } else {
-        ask("Theme color", &base.theme_color)?
+        ask_theme_color(&base.theme_color)?
     };
 
     let vpn_restricted = if let Some(vpn) = overrides.vpn_restricted {
@@ -112,6 +112,27 @@ fn ask_path(label: &str, default: &Path) -> Result<PathBuf> {
     let default_str = default.to_string_lossy();
     let raw = ask(label, &default_str)?;
     Ok(PathBuf::from(raw))
+}
+
+fn ask_theme_color(default: &str) -> Result<String> {
+    println!("Theme color options:");
+    for (idx, (label, hex)) in THEME_PRESETS.iter().enumerate() {
+        println!("  {}) {:<16} {}", idx + 1, label, hex);
+    }
+
+    loop {
+        let raw = ask(
+            &format!(
+                "Choose theme color (1-{}, name, or #hex)",
+                THEME_PRESETS.len()
+            ),
+            default,
+        )?;
+        match resolve_theme_color(&raw) {
+            Ok(color) => return Ok(color),
+            Err(error) => println!("{error}"),
+        }
+    }
 }
 
 fn ask_yes_no(label: &str, default: bool) -> Result<bool> {

@@ -4,7 +4,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use bullastrator_cli::config::{default_encryption_key_path_for, load_config};
+use bullastrator_cli::config::{
+    DEFAULT_THEME, default_encryption_key_path_for, load_config, resolve_theme_color,
+};
 
 #[test]
 fn key_path_lives_next_to_config_file() {
@@ -42,4 +44,16 @@ fn loads_legacy_config_without_new_fields() {
     assert!(loaded.vpn_restricted);
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn resolves_theme_color_presets_and_hex() {
+    assert_eq!(resolve_theme_color("1").unwrap(), DEFAULT_THEME);
+    assert_eq!(resolve_theme_color("2").unwrap(), "#2196F3");
+    assert_eq!(resolve_theme_color("indigo").unwrap(), "#3F51B5");
+    assert_eq!(resolve_theme_color("#abc").unwrap(), "#ABC");
+    assert_eq!(resolve_theme_color("ff5722").unwrap(), "#FF5722");
+    assert!(resolve_theme_color("0").is_err());
+    assert!(resolve_theme_color("99").is_err());
+    assert!(resolve_theme_color("not-a-color").is_err());
 }

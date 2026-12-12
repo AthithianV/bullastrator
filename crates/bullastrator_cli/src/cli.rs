@@ -91,8 +91,8 @@ struct SetupOverrideArgs {
     /// Persistent AES-256 key file path
     #[arg(long = "key-file", value_name = "PATH")]
     encryption_key_path: Option<PathBuf>,
-    /// UI primary theme color (default: #00CADB)
-    #[arg(long = "theme-color", value_name = "HEX")]
+    /// UI primary theme color: preset (1-8, name) or hex (default: #00CADB)
+    #[arg(long = "theme-color", value_name = "COLOR")]
     theme_color: Option<String>,
     /// Restrict access to loopback/private/VPN IPs
     #[arg(
