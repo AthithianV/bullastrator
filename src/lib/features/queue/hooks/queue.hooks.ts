@@ -6,6 +6,7 @@ import { queueStore } from "queue/store/queueStore.svelte";
 import { invokeWrapper } from "shared/helpers/invokeWrapper";
 import type { ConnectionWithQueue, QueueDetails, ReadQueueModel } from "../interface/queue.types";
 import { confirmAction } from "$lib/shared/helpers/confirmAction";
+import { tabStore } from "tabs/store/tabStore.svelte";
 
 // Define the unique key for the connections list
 export const QUEUE_QUERY_KEY = ["queue"];
@@ -109,6 +110,10 @@ export const useGetQueuesDetails = () => {
         connectionId: queueState.connectionId,
         queueName: queueState.queueName,
       }),
+    enabled:
+      !!queueState.connectionId &&
+      !!queueState.queueName &&
+      tabStore.activeTab === queueState.tabId,
   }));
 };
 

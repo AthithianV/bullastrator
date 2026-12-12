@@ -33,14 +33,14 @@ export const useGetTabs = () => {
  * Calls the Rust command `get_tab`.
  */
 export const useGetTabById = (id: string | (() => string)) => {
-  return createQuery(() => ({
-    queryKey: [...TAB_QUERY_KEY, typeof id === "function" ? id() : id],
-    queryFn: () => {
-      const currentId = typeof id === "function" ? id() : id;
-      return invokeWrapper<ReadTabModel | null>("get_tab", { id: currentId });
-    },
-    enabled: !!(typeof id === "function" ? id() : id), // Only run if ID is valid
-  }));
+  return createQuery(() => {
+    const currentId = typeof id === "function" ? id() : id;
+    return {
+      queryKey: [...TAB_QUERY_KEY, currentId],
+      queryFn: () => invokeWrapper<ReadTabModel | null>("get_tab", { id: currentId }),
+      enabled: !!currentId && tabStore.activeTab === currentId, // Only query active tab
+    };
+  });
 };
 
 /**

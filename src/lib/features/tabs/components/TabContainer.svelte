@@ -194,21 +194,23 @@
             </Scroll.ScrollArea>
             <Separator />
             <div class="h-(--tab-content-height) overflow-auto min-w-0">
-                {#each tabQuery.data as tab}
+                {#each tabQuery.data as tab (tab.id)}
                     <Tabs.Content value={tab.id} class="h-full m-0 p-0 min-w-0">
-                        {#key tab.id}
-                            {#if tab.params.type === "QUEUE"}
-                                <QueueTab
-                                    tabParams={tab.params}
-                                    tabId={tab.id}
-                                />
-                            {:else if tab.params.type === "FOLDER"}
-                                <FolderTab
-                                    tabParams={tab.params}
-                                    tabId={tab.id}
-                                />
-                            {/if}
-                        {/key}
+                        {#if tabStore.activeTab === tab.id}
+                            {#key tab.id}
+                                {#if tab.params.type === "QUEUE"}
+                                    <QueueTab
+                                        tabParams={tab.params}
+                                        tabId={tab.id}
+                                    />
+                                {:else if tab.params.type === "FOLDER"}
+                                    <FolderTab
+                                        tabParams={tab.params}
+                                        tabId={tab.id}
+                                    />
+                                {/if}
+                            {/key}
+                        {/if}
                     </Tabs.Content>
                 {/each}
             </div>

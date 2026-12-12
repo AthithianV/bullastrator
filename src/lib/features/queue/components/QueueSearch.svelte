@@ -32,5 +32,7 @@
     showCloseButton={false}
     class="bg-background h-full! p-5 px-3"
 >
-    <SearchResults closeOnSelect />
+    {#if globalStore.shouldShowSearchCommand}
+        <SearchResults closeOnSelect />
+    {/if}
 </Command.Dialog>

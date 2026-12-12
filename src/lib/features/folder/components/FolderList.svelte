@@ -20,8 +20,17 @@
     import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
     import { runtime } from "shared/runtime";
 
-    const { connectionId } = $props();
-    const folderQuery = useGetAllFolders(() => connectionId);
+    const {
+        connectionId,
+        isExpanded = true,
+    }: {
+        connectionId: string;
+        isExpanded?: boolean;
+    } = $props();
+    const folderQuery = useGetAllFolders(
+        () => connectionId,
+        () => isExpanded,
+    );
     const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: reorderFolders } = useReorderFolders();
 
