@@ -84,16 +84,16 @@ impl JobService {
             let key = key_gen(&self.prefix, &queue_name, status_suffix);
             let start = cursor;
             let end = cursor.saturating_add(limit).saturating_sub(1);
-            let (total_count, raw_jobs): (usize, Vec<(String, Vec<Option<String>>)>) =
-                Script::new(script_content)
-                    .key(key)
-                    .arg(range_cmd)
-                    .arg(count_cmd)
-                    .arg(start)
-                    .arg(end)
-                    .arg(format!("{}:{}:", self.prefix, queue_name))
-                    .invoke_async(&mut *conn)
-                    .await?;
+            type RawJobsResponse = (usize, Vec<(String, Vec<Option<String>>)>);
+            let (total_count, raw_jobs): RawJobsResponse = Script::new(script_content)
+                .key(key)
+                .arg(range_cmd)
+                .arg(count_cmd)
+                .arg(start)
+                .arg(end)
+                .arg(format!("{}:{}:", self.prefix, queue_name))
+                .invoke_async(&mut *conn)
+                .await?;
             let jobs = raw_jobs
                 .into_iter()
                 .filter_map(|(id, fields)| {
@@ -244,7 +244,7 @@ impl JobService {
 
         let (script_content, key_gen) = self.bull_driver.get_job_data();
 
-        let state_key = key_gen(&prefix, &queue_name, status.redis_key_suffix());
+        let state_key = key_gen(prefix, &queue_name, status.redis_key_suffix());
 
         let job_key_prefix = format!("{}:{}:", prefix, queue_name);
 
@@ -360,7 +360,7 @@ impl JobService {
 
             let is_in_state = self
                 .check_if_job_exists_in_a_status(
-                    &prefix,
+                    prefix,
                     &queue_name,
                     target_id,
                     status,
@@ -415,7 +415,7 @@ impl JobService {
         let (script_content, key_gen) = self.bull_driver.search();
 
         let script = Script::new(script_content);
-        let key = key_gen(&prefix, &queue_name, status);
+        let key = key_gen(prefix, &queue_name, status);
 
         // A. Execute Lua Script
         // This returns ONLY the IDs that matched our criteria
@@ -590,7 +590,7 @@ impl JobService {
                     &job.name,
                     &job.data,
                     &job.opts,
-                );
+                )?;
 
                 let mut invocation = script.prepare_invoke();
                 for key in &keys {
@@ -742,7 +742,7 @@ impl JobService {
                     queue_name.clone(),
                     job_ids.clone(),
                     strategy.clone(),
-                    &retry_job_status,
+                    retry_job_status,
                 )
                 .await?;
 

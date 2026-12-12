@@ -138,8 +138,7 @@ impl FolderService {
             .collect();
 
         let job_service =
-            JobService::for_user(redis, &self.connections, &user_id, ConnectionRole::VIEWER)
-                .await?;
+            JobService::for_user(redis, &self.connections, user_id, ConnectionRole::VIEWER).await?;
 
         let job_counts = job_service
             .get_job_count_in_queue_service(queue_names)

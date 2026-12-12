@@ -7,7 +7,7 @@ pub fn set_app_zoom(window: WebviewWindow, scale: f64) {
 }
 
 #[tauri::command]
-pub fn show_main_window(window: tauri::Window) {
-    window.show().unwrap();
-    window.set_focus().unwrap();
+pub fn show_main_window(window: tauri::Window) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
 }

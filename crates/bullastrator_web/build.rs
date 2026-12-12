@@ -4,10 +4,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn main() {
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let build_dir = manifest_dir.join("../../build");
-    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
     let generated_path = out_dir.join("embedded_frontend.rs");
 
     println!("cargo:rerun-if-changed={}", build_dir.display());
@@ -19,18 +19,16 @@ fn main() {
         files.sort_by(|a, b| a.0.cmp(&b.0));
     }
 
-    let mut out = fs::File::create(&generated_path).expect("create embedded_frontend.rs");
+    let mut out = fs::File::create(&generated_path)?;
     writeln!(
         out,
         "pub const HAS_EMBEDDED_FRONTEND: bool = {};",
         has_frontend
-    )
-    .expect("write HAS_EMBEDDED_FRONTEND");
+    )?;
     writeln!(
         out,
         "pub static EMBEDDED_ASSETS: &[(&str, &[u8], &str)] = &["
-    )
-    .expect("write EMBEDDED_ASSETS header");
+    )?;
 
     for (web_path, abs_path) in files {
         let mime = mime_type_for(&web_path);
@@ -39,11 +37,11 @@ fn main() {
             out,
             "    ({web_path:?}, include_bytes!({:?}), {mime:?}),",
             abs_path.to_string_lossy()
-        )
-        .expect("write asset entry");
+        )?;
     }
 
-    writeln!(out, "];").expect("write EMBEDDED_ASSETS footer");
+    writeln!(out, "];")?;
+    Ok(())
 }
 
 fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {

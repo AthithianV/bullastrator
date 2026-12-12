@@ -120,7 +120,7 @@ impl QueueService {
         let arg = if should_pause { "paused" } else { "resumed" };
 
         let (script_content, key_gen) = BullmqV5Driver.pause();
-        let keys = key_gen(&self.redis.prefix, &queue_name, should_pause);
+        let keys = key_gen(&self.redis.prefix, queue_name, should_pause);
         let script = redis::Script::new(script_content);
         let mut redis_conn = self
             .redis
@@ -153,7 +153,7 @@ impl QueueService {
         tracing::debug!("loading queue details");
         let mut redis_conn = self.redis.pool.get().await.context("Connection Failed!")?;
 
-        let prefix = format!("{}:{}", &self.redis.prefix, queue_name);
+        let prefix = format!("{}:{}", self.redis.prefix, queue_name);
         let meta_key = format!("{}:meta", prefix);
 
         let mut pipe = redis::pipe();

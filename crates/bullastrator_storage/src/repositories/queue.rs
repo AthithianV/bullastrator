@@ -66,7 +66,7 @@ impl QueueRepository {
     }
 
     pub async fn get_all_by_connection(&self, connection_id: &str) -> Result<Vec<Queue>> {
-        Ok(sqlx::query_as::<_, Queue>(
+        sqlx::query_as::<_, Queue>(
             r#"
             SELECT
                 id,
@@ -81,7 +81,7 @@ impl QueueRepository {
         .bind(connection_id)
         .fetch_all(&self.pool)
         .await
-        .context("Failed to fetch queues")?)
+        .context("Failed to fetch queues")
     }
 
     pub async fn get_by_name(

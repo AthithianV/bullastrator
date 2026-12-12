@@ -50,8 +50,8 @@ pub fn load_script_with_includes(filename: &str, version: &str) -> io::Result<St
     Ok(processed_lines.join("\n"))
 }
 
-fn main() {
-    let out_dir = std::env::var("OUT_DIR").unwrap();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let out_dir = std::env::var("OUT_DIR")?;
     let dest_path = Path::new(&out_dir).join("bundled_scripts.rs");
 
     // 2. Define which main scripts you want to bundle
@@ -103,7 +103,7 @@ fn main() {
         generated_code.push_str(&format!("pub mod {} {{\n", version));
         for (const_name, relative_path) in scripts {
             let processed_content = load_script_with_includes(relative_path, version)
-                .expect(&format!("Failed to bundle script: {}", relative_path));
+                .map_err(|e| format!("Failed to bundle script {relative_path}: {e}"))?;
 
             generated_code.push_str(&format!(
                 "    pub const {}: &str = r###\"{}\"###;\n",
@@ -113,5 +113,6 @@ fn main() {
         generated_code.push_str("}\n\n");
     }
 
-    fs::write(&dest_path, generated_code).expect("Failed to write bundled scripts");
+    fs::write(&dest_path, generated_code)?;
+    Ok(())
 }
