@@ -118,6 +118,11 @@ jobs:
           npm ci
           npm run build
 
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+
       - name: Build bullastrator-cli binary
         working-directory: crates
         run: cargo build --release -p bullastrator-cli
