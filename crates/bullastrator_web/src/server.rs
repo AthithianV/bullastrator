@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::net::SocketAddr;
 
 use anyhow::Result;
@@ -30,6 +31,18 @@ pub async fn serve_with_config(
     address: SocketAddr,
     config: WebServerConfig,
 ) -> Result<()> {
+    serve_with_shutdown(state, address, config, std::future::pending()).await
+}
+
+pub async fn serve_with_shutdown<F>(
+    state: AppState,
+    address: SocketAddr,
+    config: WebServerConfig,
+    shutdown: F,
+) -> Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     let listener = tokio::net::TcpListener::bind(address).await?;
 
     let cors = CorsLayer::new()
@@ -73,6 +86,7 @@ pub async fn serve_with_config(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown)
     .await?;
     Ok(())
 }

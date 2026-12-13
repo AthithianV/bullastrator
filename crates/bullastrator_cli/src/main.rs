@@ -1,10 +1,17 @@
 use std::net::SocketAddr;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use bullastrator_cli::{
-    cli::{Command, ConfigOptions, InitOptions, StartOptions, parse_env_or_exit, print_help},
+    cli::{
+        Command, ConfigOptions, InitOptions, LogsOptions, ServiceOptions, StartOptions,
+        parse_env_or_exit, print_help,
+    },
     config::{Config, apply_overrides, load_config, resolve_config_path, save_config},
     onboarding::run_onboarding,
+    service::{
+        PidFileGuard, log_path_for, pid_path_for, read_running_pid, show_logs,
+        spawn_background_service, stop_service,
+    },
     updater::run_update,
 };
 use bullastrator_core::{
@@ -13,7 +20,7 @@ use bullastrator_core::{
 };
 use bullastrator_web::{
     frontend::has_embedded_frontend,
-    server::{WebServerConfig, serve_with_config},
+    server::{WebServerConfig, serve_with_shutdown},
 };
 
 #[tokio::main]
@@ -33,6 +40,10 @@ async fn main() -> Result<()> {
         Command::Config(opts) => handle_config(opts),
         Command::Update(opts) => run_update(opts).await,
         Command::Start(opts) => handle_start(opts).await,
+        Command::Stop(opts) => handle_stop(opts),
+        Command::Restart(opts) => handle_restart(opts).await,
+        Command::Status(opts) => handle_status(opts),
+        Command::Logs(opts) => handle_logs(opts).await,
     }
 }
 
@@ -87,6 +98,13 @@ fn handle_config(opts: ConfigOptions) -> Result<()> {
 
 async fn handle_start(opts: StartOptions) -> Result<()> {
     let config_path = resolve_config_path(opts.config_path.as_deref());
+    let pid_path = pid_path_for(&config_path);
+
+    if let Some(pid) = read_running_pid(&pid_path)? {
+        bail!(
+            "Bullastrator is already running (PID {pid}). Run `bullastrator status`, `bullastrator stop`, or `bullastrator restart`."
+        );
+    }
 
     let mut config = if config_path.exists() && !opts.reconfigure {
         let loaded = load_config(&config_path)?;
@@ -125,6 +143,20 @@ async fn handle_start(opts: StartOptions) -> Result<()> {
         .map_err(anyhow::Error::msg)?;
     print_key_status(&config, key_source);
 
+    let address = SocketAddr::new(config.bind_address, config.port);
+
+    if !opts.foreground {
+        let pid = spawn_background_service(&config_path, &opts.overrides, address)?;
+        let log_path = log_path_for(&config_path);
+        println!("Bullastrator started in background (PID {pid})");
+        println!("  URL:      http://{address}");
+        println!("  Config:   {}", config_path.display());
+        println!("  Logs:     {}", log_path.display());
+        println!("  PID file: {}", pid_path.display());
+        return Ok(());
+    }
+
+    let _pid_guard = PidFileGuard::acquire(pid_path)?;
     let pool = bullastrator_storage::initialize_database_at(&config.database_path).await?;
     let settings = ServerSettings {
         theme_color: config.theme_color.clone(),
@@ -132,8 +164,6 @@ async fn handle_start(opts: StartOptions) -> Result<()> {
         ..Default::default()
     };
     let state = AppState::new_with_settings(pool, settings).await?;
-
-    let address = SocketAddr::new(config.bind_address, config.port);
 
     println!("Bullastrator listening on http://{address}");
     println!("  Database:         {}", config.database_path.display());
@@ -145,7 +175,81 @@ async fn handle_start(opts: StartOptions) -> Result<()> {
         ..Default::default()
     };
 
-    serve_with_config(state, address, web_config).await
+    serve_with_shutdown(state, address, web_config, shutdown_signal()).await
+}
+
+fn handle_stop(opts: ServiceOptions) -> Result<()> {
+    let config_path = resolve_config_path(opts.config_path.as_deref());
+    let pid_path = pid_path_for(&config_path);
+
+    match stop_service(&pid_path)? {
+        Some(pid) => println!("Stopped Bullastrator (PID {pid})."),
+        None => println!("Bullastrator is not running."),
+    }
+    Ok(())
+}
+
+async fn handle_restart(opts: StartOptions) -> Result<()> {
+    let config_path = resolve_config_path(opts.config_path.as_deref());
+    let pid_path = pid_path_for(&config_path);
+
+    if let Some(pid) = stop_service(&pid_path)? {
+        println!("Stopped Bullastrator (PID {pid}).");
+    }
+
+    handle_start(opts).await
+}
+
+fn handle_status(opts: ServiceOptions) -> Result<()> {
+    let config_path = resolve_config_path(opts.config_path.as_deref());
+    let pid_path = pid_path_for(&config_path);
+    let log_path = log_path_for(&config_path);
+
+    match read_running_pid(&pid_path)? {
+        Some(pid) => {
+            println!("Status:   running (PID {pid})");
+            if config_path.exists() {
+                if let Ok(config) = load_config(&config_path) {
+                    println!("URL:      http://{}:{}", config.bind_address, config.port);
+                }
+            }
+            println!("Config:   {}", config_path.display());
+            println!("Logs:     {}", log_path.display());
+            println!("PID file: {}", pid_path.display());
+        }
+        None => {
+            println!("Status: stopped");
+            println!("Config: {}", config_path.display());
+            println!("Logs:   {}", log_path.display());
+        }
+    }
+    Ok(())
+}
+
+async fn handle_logs(opts: LogsOptions) -> Result<()> {
+    let config_path = resolve_config_path(opts.config_path.as_deref());
+    let log_path = log_path_for(&config_path);
+    show_logs(&log_path, opts.lines, opts.follow).await
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sigterm) => {
+                sigterm.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }
 
 fn print_key_status(config: &Config, source: KeySource) {

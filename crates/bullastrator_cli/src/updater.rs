@@ -96,12 +96,7 @@ pub async fn run_update(opts: UpdateOptions) -> Result<()> {
     let public_key = resolve_public_key(opts.pubkey.as_deref());
     verify_minisign_signature(&archive_bytes, &asset.signature, &public_key)?;
 
-    let binary_name = if cfg!(windows) {
-        "bullastrator.exe"
-    } else {
-        "bullastrator"
-    };
-    let binary_bytes = extract_binary_from_tar_gz(&archive_bytes, binary_name)?;
+    let binary_bytes = extract_binary_from_tar_gz(&archive_bytes, "bullastrator")?;
 
     let current_exe =
         std::env::current_exe().context("Could not locate the current bullastrator executable")?;
@@ -112,7 +107,7 @@ pub async fn run_update(opts: UpdateOptions) -> Result<()> {
         current_exe.display()
     );
     println!(
-        "If bullastrator is currently running (e.g. via systemd), restart the service to apply the update."
+        "If bullastrator is currently running, run `bullastrator restart` (or restart your systemd service) to apply the update."
     );
 
     Ok(())
@@ -169,10 +164,7 @@ pub fn target_candidates_for(os: &str, arch: &str) -> Result<&'static [&'static 
     match (os, arch) {
         ("linux", "x86_64") => Ok(&["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]),
         ("linux", "aarch64") => Ok(&["aarch64-unknown-linux-gnu", "aarch64-unknown-linux-musl"]),
-        ("macos", "aarch64") => Ok(&["aarch64-apple-darwin"]),
-        ("macos", "x86_64") => Ok(&["x86_64-apple-darwin"]),
-        ("windows", "x86_64") => Ok(&["x86_64-pc-windows-msvc"]),
-        _ => bail!("Self-update is not supported on {os}/{arch}"),
+        _ => bail!("Self-update is only supported on Linux ({os}/{arch} is not supported)"),
     }
 }
 
@@ -284,41 +276,18 @@ pub fn replace_executable(current_exe: &Path, new_binary: &[u8]) -> Result<()> {
     let staged_path = temp_staged_path(parent);
 
     let write_result = (|| -> Result<()> {
-        #[cfg(unix)]
-        let mut file = {
-            use std::os::unix::fs::OpenOptionsExt;
-            fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o755)
-                .open(&staged_path)
-                .map_err(|error| wrap_permission_err(error, &staged_path))?
-        };
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
-        #[cfg(not(unix))]
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o755)
             .open(&staged_path)
             .map_err(|error| wrap_permission_err(error, &staged_path))?;
 
         file.write_all(new_binary)?;
         file.sync_all()?;
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&staged_path, fs::Permissions::from_mode(0o755))?;
-        }
-
-        #[cfg(windows)]
-        {
-            let backup_path = current_exe.with_extension("old.exe");
-            let _ = fs::remove_file(&backup_path);
-            if current_exe.exists() {
-                fs::rename(current_exe, &backup_path)?;
-            }
-        }
+        fs::set_permissions(&staged_path, fs::Permissions::from_mode(0o755))?;
 
         fs::rename(&staged_path, current_exe)
             .map_err(|error| wrap_permission_err(error, current_exe))?;

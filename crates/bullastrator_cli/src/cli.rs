@@ -16,8 +16,16 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum CliSubcommand {
-    /// Start the Bullastrator web + API server (prompts on first run)
+    /// Start the Bullastrator web + API server (runs as a background service by default)
     Start(StartArgs),
+    /// Stop the running Bullastrator background service
+    Stop(StopArgs),
+    /// Restart the Bullastrator background service
+    Restart(RestartArgs),
+    /// Show whether the Bullastrator background service is running
+    Status(StatusArgs),
+    /// Show logs from the Bullastrator background service
+    Logs(LogsArgs),
     /// Run interactive setup and write the config & encryption key files
     #[command(visible_alias = "configure")]
     Init(InitArgs),
@@ -38,8 +46,53 @@ struct StartArgs {
     /// Accept defaults/flags without prompting
     #[arg(short = 'y', long = "non-interactive")]
     non_interactive: bool,
+    /// Run in the foreground instead of detaching as a background service
+    #[arg(short = 'f', long = "foreground")]
+    foreground: bool,
     #[command(flatten)]
     overrides: SetupOverrideArgs,
+}
+
+#[derive(Debug, Args)]
+struct StopArgs {
+    /// Path to config.json (or BULLASTRATOR_CONFIG)
+    #[arg(short = 'c', long = "config", value_name = "PATH")]
+    config_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct RestartArgs {
+    /// Path to config.json (or BULLASTRATOR_CONFIG)
+    #[arg(short = 'c', long = "config", value_name = "PATH")]
+    config_path: Option<PathBuf>,
+    /// Accept defaults/flags without prompting if config does not exist yet
+    #[arg(short = 'y', long = "non-interactive")]
+    non_interactive: bool,
+    /// Run in the foreground instead of detaching as a background service
+    #[arg(short = 'f', long = "foreground")]
+    foreground: bool,
+    #[command(flatten)]
+    overrides: SetupOverrideArgs,
+}
+
+#[derive(Debug, Args)]
+struct StatusArgs {
+    /// Path to config.json (or BULLASTRATOR_CONFIG)
+    #[arg(short = 'c', long = "config", value_name = "PATH")]
+    config_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct LogsArgs {
+    /// Path to config.json (or BULLASTRATOR_CONFIG)
+    #[arg(short = 'c', long = "config", value_name = "PATH")]
+    config_path: Option<PathBuf>,
+    /// Number of recent log lines to display
+    #[arg(short = 'n', long = "lines", default_value_t = 100, value_name = "N")]
+    lines: usize,
+    /// Follow log output continuously
+    #[arg(short = 'f', long = "follow")]
+    follow: bool,
 }
 
 #[derive(Debug, Args)]
@@ -128,6 +181,10 @@ impl From<SetupOverrideArgs> for SetupOverrides {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Start(StartOptions),
+    Stop(ServiceOptions),
+    Restart(StartOptions),
+    Status(ServiceOptions),
+    Logs(LogsOptions),
     Init(InitOptions),
     Config(ConfigOptions),
     Update(UpdateOptions),
@@ -150,7 +207,30 @@ pub struct StartOptions {
     pub config_path: Option<PathBuf>,
     pub reconfigure: bool,
     pub non_interactive: bool,
+    pub foreground: bool,
     pub overrides: SetupOverrides,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServiceOptions {
+    pub config_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogsOptions {
+    pub config_path: Option<PathBuf>,
+    pub lines: usize,
+    pub follow: bool,
+}
+
+impl Default for LogsOptions {
+    fn default() -> Self {
+        Self {
+            config_path: None,
+            lines: 100,
+            follow: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -200,7 +280,26 @@ fn map_subcommand(subcommand: Option<CliSubcommand>) -> Command {
             config_path: args.config_path,
             reconfigure: args.reconfigure,
             non_interactive: args.non_interactive,
+            foreground: args.foreground,
             overrides: args.overrides.into(),
+        }),
+        Some(CliSubcommand::Stop(args)) => Command::Stop(ServiceOptions {
+            config_path: args.config_path,
+        }),
+        Some(CliSubcommand::Restart(args)) => Command::Restart(StartOptions {
+            config_path: args.config_path,
+            reconfigure: false,
+            non_interactive: args.non_interactive,
+            foreground: args.foreground,
+            overrides: args.overrides.into(),
+        }),
+        Some(CliSubcommand::Status(args)) => Command::Status(ServiceOptions {
+            config_path: args.config_path,
+        }),
+        Some(CliSubcommand::Logs(args)) => Command::Logs(LogsOptions {
+            config_path: args.config_path,
+            lines: args.lines,
+            follow: args.follow,
         }),
         Some(CliSubcommand::Init(args)) => Command::Init(InitOptions {
             config_path: args.config_path,

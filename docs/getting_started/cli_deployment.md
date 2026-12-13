@@ -37,6 +37,17 @@ Run:
 bullastrator start
 ```
 
+`bullastrator start` runs first-time onboarding if needed, then launches the server as a background service (returning your terminal prompt). Use the service management commands to inspect or control it:
+
+```bash
+bullastrator status
+bullastrator logs -f
+bullastrator restart
+bullastrator stop
+```
+
+Pass `--foreground` (`-f`) to run in the foreground (for debugging or `systemd`).
+
 On the first run (when no `config.json` exists), Bullastrator prompts for:
 
 - **Bind address** (`127.0.0.1` for local / reverse-proxied access, `0.0.0.0` for direct VM access)
@@ -82,9 +93,11 @@ bullastrator update
 sudo bullastrator update
 ```
 
-If `bullastrator` is running as a `systemd` service, restart the service after updating:
+If `bullastrator` is running in the background (or as a `systemd` service), restart it after updating:
 
 ```bash
+bullastrator restart
+# or if managed by systemd:
 sudo systemctl restart bullastrator
 ```
 
@@ -122,7 +135,7 @@ After=network.target
 Type=simple
 User=bullastrator
 Group=bullastrator
-ExecStart=/usr/local/bin/bullastrator start --config /var/lib/bullastrator/config.json
+ExecStart=/usr/local/bin/bullastrator start --foreground --config /var/lib/bullastrator/config.json
 Restart=on-failure
 RestartSec=5
 

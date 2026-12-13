@@ -1,7 +1,9 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use anyhow::Result;
-use bullastrator_cli::cli::{Command, SetupOverrides, StartOptions, UpdateOptions, parse_args};
+use bullastrator_cli::cli::{
+    Command, LogsOptions, ServiceOptions, SetupOverrides, StartOptions, UpdateOptions, parse_args,
+};
 
 fn parse(parts: &[&str]) -> Result<Command> {
     parse_args(parts.iter().map(|s| (*s).to_string()))
@@ -25,12 +27,22 @@ fn parses_start_with_overrides() {
             config_path: None,
             reconfigure: false,
             non_interactive: true,
+            foreground: false,
             overrides: SetupOverrides {
                 port: Some(8080),
                 bind_address: Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
                 vpn_restricted: Some(true),
                 ..Default::default()
             },
+        })
+    );
+
+    let fg = parse(&["start", "-f"]).unwrap();
+    assert_eq!(
+        fg,
+        Command::Start(StartOptions {
+            foreground: true,
+            ..Default::default()
         })
     );
 
@@ -78,6 +90,44 @@ fn parses_update_flags() {
             force: true,
             manifest_url: Some("https://mirror.example.com/cli-latest.json".to_string()),
             pubkey: Some("test-pubkey".to_string()),
+        })
+    );
+}
+
+#[test]
+fn parses_service_lifecycle_commands() {
+    assert_eq!(
+        parse(&["stop", "--config", "/tmp/cfg.json"]).unwrap(),
+        Command::Stop(ServiceOptions {
+            config_path: Some("/tmp/cfg.json".into()),
+        })
+    );
+
+    assert_eq!(
+        parse(&["status", "-c", "/tmp/cfg.json"]).unwrap(),
+        Command::Status(ServiceOptions {
+            config_path: Some("/tmp/cfg.json".into()),
+        })
+    );
+
+    assert_eq!(
+        parse(&["restart", "--port", "4000", "--foreground"]).unwrap(),
+        Command::Restart(StartOptions {
+            foreground: true,
+            overrides: SetupOverrides {
+                port: Some(4000),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    );
+
+    assert_eq!(
+        parse(&["logs", "-n", "50", "--follow"]).unwrap(),
+        Command::Logs(LogsOptions {
+            config_path: None,
+            lines: 50,
+            follow: true,
         })
     );
 }
