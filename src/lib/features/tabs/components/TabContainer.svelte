@@ -133,7 +133,7 @@
                         onconsider={handleDndConsider}
                         onfinalize={handleDndFinalize}
                     >
-                        {#each tabQuery.data ?? [] as tab (tab.id + JSON.stringify(tab.params))}
+                        {#each tabQuery.data ?? [] as tab (tab.id)}
                             <Tabs.Trigger
                                 value={tab.id}
                                 class={cn(

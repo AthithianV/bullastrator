@@ -10,9 +10,8 @@
         setQueueState,
         useQueueState,
     } from "queue/store/queueContext.svelte";
-    import { untrack } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { useGetTabById, useUpdateTab } from "tabs/hooks/tab.hooks";
-    import { tabStore } from "tabs/store/tabStore.svelte";
     import Separator from "ui/separator/separator.svelte";
     import { cn } from "utils";
     import QueueStatusbar from "./QueueStatusbar.svelte";
@@ -29,31 +28,75 @@
     const { mutateAsync: updateTab } = useUpdateTab();
     const tabQuery = useGetTabById(() => tabId);
 
+    let lastSavedSerialized = JSON.stringify(untrack(() => queueState.toJSON()));
+    let pendingParams: QueueTabParams | null = null;
+    let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function persistParams(params: QueueTabParams) {
+        const serialized = JSON.stringify(params);
+        if (serialized === lastSavedSerialized) return;
+        lastSavedSerialized = serialized;
+        void updateTab({
+            id: initialTabId,
+            data: { params },
+        });
+    }
+
     $effect(() => {
         const externalParams = tabQuery.data?.params;
+        if (!externalParams || externalParams.type !== "QUEUE") return;
 
-        if (externalParams) {
-            if (externalParams.type === "QUEUE" && externalParams.state) {
-                queueState.currentStatus = externalParams.state;
-            }
+        // Avoid overwriting unsaved local edits with a stale cache snapshot.
+        if (pendingParams !== null) return;
+
+        const serializedExternal = JSON.stringify(externalParams);
+        if (serializedExternal !== lastSavedSerialized) {
+            queueState.hydrate(externalParams);
+            lastSavedSerialized = JSON.stringify(untrack(() => queueState.toJSON()));
         }
     });
 
     $effect(() => {
-        const currentTabId = tabId;
+        const dataToSave = queueState.toJSON();
+        const serialized = JSON.stringify(dataToSave);
 
-        const handler = setTimeout(() => {
-            const dataToSave = untrack(() => queueState.toJSON());
-
-            if (tabStore.activeTab === currentTabId) {
-                updateTab({
-                    id: tabId,
-                    data: { params: dataToSave },
-                });
+        if (serialized === lastSavedSerialized) {
+            pendingParams = null;
+            if (pendingTimer) {
+                clearTimeout(pendingTimer);
+                pendingTimer = null;
             }
-        }, 500);
+            return;
+        }
 
-        return () => clearTimeout(handler);
+        pendingParams = dataToSave;
+        pendingTimer = setTimeout(() => {
+            const toFlush = pendingParams;
+            pendingParams = null;
+            pendingTimer = null;
+            if (toFlush) {
+                persistParams(toFlush);
+            }
+        }, 300);
+
+        return () => {
+            if (pendingTimer) {
+                clearTimeout(pendingTimer);
+                pendingTimer = null;
+            }
+        };
+    });
+
+    onDestroy(() => {
+        if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            pendingTimer = null;
+        }
+        if (pendingParams) {
+            const toFlush = pendingParams;
+            pendingParams = null;
+            persistParams(toFlush);
+        }
     });
     let isHandlerActive = $state(false);
 </script>
@@ -70,7 +113,9 @@
     <Resizable.PaneGroup
         direction="horizontal"
         onLayoutChange={(sizes) => {
-            queueState.active.jobViewSize = sizes[1];
+            if (sizes[1] !== undefined) {
+                queueState.active.jobViewSize = sizes[1];
+            }
         }}
         class="min-w-0"
     >

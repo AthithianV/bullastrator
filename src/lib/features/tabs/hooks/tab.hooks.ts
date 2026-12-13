@@ -99,16 +99,45 @@ export const useUpdateTab = () => {
 
   return createMutation(() => ({
     mutationFn: ({ id, data }: { id: string; data: UpdateTabModel }) => {
-      return invokeWrapper<ReadTabModel>("update_tab", { id, data })
+      return invokeWrapper<ReadTabModel>("update_tab", { id, data });
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: TAB_QUERY_KEY });
-      queryClient.invalidateQueries({
-        queryKey: [...TAB_QUERY_KEY, "ACTIVE_TAB"],
-        exact: true, // Be specific
-        refetchType: "all",
-      });
-    }
+    onMutate: ({ id, data }) => {
+      void queryClient.cancelQueries({ queryKey: TAB_QUERY_KEY });
+
+      const previousTabs = queryClient.getQueryData<ReadTabModel[]>(TAB_QUERY_KEY);
+      const previousTab = queryClient.getQueryData<ReadTabModel | null>([...TAB_QUERY_KEY, id]);
+
+      if (data.params) {
+        queryClient.setQueryData<ReadTabModel[]>(TAB_QUERY_KEY, (oldData) =>
+          oldData?.map((tab) =>
+            tab.id === id
+              ? { ...tab, params: { ...tab.params, ...data.params } as ReadTabModel["params"] }
+              : tab,
+          ),
+        );
+        queryClient.setQueryData<ReadTabModel | null>([...TAB_QUERY_KEY, id], (oldTab) =>
+          oldTab
+            ? { ...oldTab, params: { ...oldTab.params, ...data.params } as ReadTabModel["params"] }
+            : oldTab,
+        );
+      }
+
+      return { previousTabs, previousTab, id };
+    },
+    onSuccess: (updatedTab) => {
+      queryClient.setQueryData<ReadTabModel[]>(TAB_QUERY_KEY, (oldData) =>
+        oldData?.map((tab) => (tab.id === updatedTab.id ? updatedTab : tab)),
+      );
+      queryClient.setQueryData([...TAB_QUERY_KEY, updatedTab.id], updatedTab);
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousTabs) {
+        queryClient.setQueryData(TAB_QUERY_KEY, context.previousTabs);
+      }
+      if (context && "previousTab" in context) {
+        queryClient.setQueryData([...TAB_QUERY_KEY, context.id], context.previousTab);
+      }
+    },
   }));
 };
 
