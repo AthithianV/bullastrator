@@ -50,6 +50,10 @@ fn selects_matching_target_asset() {
 
     let missing = target_candidates_for("linux", "aarch64").unwrap();
     assert!(select_asset(&manifest, missing).is_err());
+
+    assert!(target_candidates_for("macos", "aarch64").is_err());
+    assert!(target_candidates_for("macos", "x86_64").is_err());
+    assert!(target_candidates_for("windows", "x86_64").is_err());
 }
 
 #[test]

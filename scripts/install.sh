@@ -74,29 +74,16 @@ detect_target() {
     os="$(uname -s)"
     arch="$(uname -m)"
 
-    case "$os" in
-        Linux)
-            case "$arch" in
-                x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
-                aarch64|arm64) echo "aarch64-unknown-linux-gnu" ;;
-                *)
-                    echo "error: unsupported Linux architecture '$arch'" >&2
-                    exit 1
-                    ;;
-            esac
-            ;;
-        Darwin)
-            case "$arch" in
-                arm64|aarch64) echo "aarch64-apple-darwin" ;;
-                x86_64|amd64) echo "x86_64-apple-darwin" ;;
-                *)
-                    echo "error: unsupported macOS architecture '$arch'" >&2
-                    exit 1
-                    ;;
-            esac
-            ;;
+    if [ "$os" != "Linux" ]; then
+        echo "error: unsupported OS '$os' (Bullastrator CLI only supports Linux)" >&2
+        exit 1
+    fi
+
+    case "$arch" in
+        x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
+        aarch64|arm64) echo "aarch64-unknown-linux-gnu" ;;
         *)
-            echo "error: unsupported OS '$os'" >&2
+            echo "error: unsupported Linux architecture '$arch'" >&2
             exit 1
             ;;
     esac
