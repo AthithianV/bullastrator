@@ -1,61 +1,64 @@
-# Plan 1: Core & BullMQ Drivers
+# Plan 1: Why Tauri, Embedding BullMQ's Lua Scripts in Rust, and Managing Redis State
 
-Status: **✅ done** (living baseline in `crates/bullastrator_core/`)
+> Status: **✅ done** · Living architecture notes for `crates/bullastrator_core/`
 
-Headless domain layer for Redis connectivity, BullMQ protocol execution, and
-workspace/folder/queue/job/tab/user business logic. Neither Tauri nor Axum is
-referenced here.
+When I started building **Bullastrator**, the first big question was simple: what should power a desktop GUI for BullMQ queues? Most developer tools in this space reach for Electron and Node.js. It is the path of least resistance — especially for BullMQ, which lives in the Node.js ecosystem — yet it comes with a familiar tax: hundreds of megabytes of bundled Chromium and a background runtime that quietly eats RAM just sitting idle in your dock.
 
-## Architecture & Boundaries
+I wanted Bullastrator to feel like a real native desktop utility: **fast startup, crisp interactions, a tiny memory footprint, and a small installer binary**. That led straight to **Tauri and Rust**.
 
-- **`AppState` (`src/state.rs`)**: Holds the `SqlitePool`, all domain services,
-  `ServerSettings`, and cached `RwLock<HashMap<String, RedisConnection>>` +
-  `RwLock<HashMap<String, QueueService>>` keyed by `connection_id`.
-- **`BullmqDriver` + `DriverRegistry` (`src/bull_drivers/`)**: Trait-based
-  abstraction mapping BullMQ versions (currently `"5.x"` via `BullmqV5Driver`)
-  to Lua scripts (`lua-scripts/v5/` + `custom/`) and MessagePack (`rmp_serde`)
-  argument packing.
-- **`services/`**: Enforces workspace/connection authorization before executing
-  Redis/SQLite mutations, and serializes per-connection queue discovery via an
-  in-memory sync lock (`SyncLockGuard`).
+---
 
-## Feature Milestones
+## The Tauri Trade-off: No Rust Library for BullMQ
 
-### M1: Redis Connectivity & State Cache
-- [x] `deadpool_redis` connection pool creation with optional TLS (`create_redis_url`, `create_redis_connection`)
-- [x] Redis `PING` health check (`start_health_check_service`, `test_redis_connection_service`)
-- [x] Minimum Redis version guard (`check_redis_version` enforcing Redis 6.2+)
-- [x] Per-connection `RedisConnection` and `QueueService` caching in `AppState`
-- [x] Cache invalidation when connection settings or credentials are updated
+Choosing Tauri solved the footprint and performance problem, and immediately created the hardest architectural problem in the project: **at the time of building Bullastrator, there was no Rust library for BullMQ.**
 
-### M2: BullMQ v5 Driver & Lua Script Pipeline
-- [x] `BullmqDriver` trait and `DriverRegistry` (`"5.x"` registered)
-- [x] Upstream BullMQ v5 Lua scripts embedded via `build.rs` / `scripts/`
-- [x] Custom Lua scripts (`lua-scripts/v5/custom/`): `getAllQueues.lua`, `getJobCountInQueue.lua`, `getJobData.lua`, `getJobInQueue.lua`, `getJobLog.lua`, `searchJobInQueue.lua`
-- [x] MessagePack argument serialization for job creation (`add_job_args`)
+BullMQ isn't a simple Redis `LPUSH` / `RPOP` queue. Every job state transition — adding a job, delaying it, retrying a failed job, promoting it, cleaning a set, or updating payloads — atomically touches multiple Redis sorted sets, hashes, streams, and deduplication keys.
 
-### M3: Queue, Folder & Tab Services
-- [x] Queue discovery (`sync_queues`) with concurrent sync lock per `connection_id`
-- [x] Queue details (`QueueDetails`: `is_paused`, `version`, `prefix`, `active_workers`) and pause/resume (`pause_queue_service`)
-- [x] Folder CRUD, default per-connection folder support, queue-to-folder toggling, and folder/queue reordering (`FolderService`)
-- [x] User-scoped tabs CRUD, active tab tracking, and reordering (`TabService`)
+That left two very different paths:
 
-### M4: Job Lifecycle & Inspection Services
-- [x] List jobs across all BullMQ states (`Wait`, `Active`, `Completed`, `Failed`, `Delayed`, `Paused`, `Prioritized`)
-- [x] Single and bulk job retrieval (`get_jobs_by_id_service`, `get_job_data`, `get_job_logs_service`)
-- [x] Queue counts by state (`get_job_count_in_queue_service`) and in-queue job search (`search_jobs_in_queue_service`)
-- [x] Add job (`add_job_to_queue_service`) and update job payload (`update_job_data_service`)
-- [x] Retry single/all failed jobs (`retry_failed_jobs_service`, `retry_all_failed_jobs_service`)
-- [x] Promote single/all delayed jobs (`promote_jobs_service`, `promote_all_jobs_service`)
-- [x] Delete single/bulk/all-in-state jobs (`delete_jobs_service`, `delete_all_jobs_in_state_service`)
+1. **Bundle a Node.js service inside the desktop app** and shell out or talk over localhost to the official `bullmq` npm package.
+2. **Talk directly to Redis from Rust**, executing BullMQ's own atomic operations ourselves.
 
-### M5: Typed Errors & Core Tests
-- [x] Domain error types in `src/error.rs`
-- [x] Integration test harness in `tests/common/mod.rs` covering `user`, `workspace`, `connection`, `tab`, and `utils`
+Bundling Node.js inside a Tauri app would have defeated the entire point of choosing Tauri in the first place. Shipping a Node runtime alongside the binary bloats the distribution size, increases RAM usage, and introduces a second process lifecycle to babysit and debug across Windows, macOS, and Linux.
 
-## Verification
+So I took the second route: **embed BullMQ's open-source Lua scripts directly into the Rust codebase** (`crates/bullastrator_core/lua-scripts/v5/`), alongside a small set of custom Lua scripts (`lua-scripts/v5/custom/`) tailored for fast queue discovery, job inspection, and search. In Rust, `rmp_serde` packs job arguments into MessagePack just like BullMQ expects, and every operation — adding jobs, deleting jobs, retrying failures, promoting delayed jobs — goes straight to Redis through those Lua scripts.
 
-```bash
-cd crates
-cargo test -p bullastrator-core
-```
+### What that costs us (and why `DriverRegistry` exists)
+
+Directly embedding BullMQ's Lua scripts keeps Bullastrator light, fast, and completely free of any Node.js runtime dependency. The trade-off is **protocol coupling**: our core is pinned to BullMQ v5's Redis key layout and Lua script argument contracts. If BullMQ v6 changes a script signature or adds new Redis keys, we can't just bump an npm dependency.
+
+To keep that coupling contained, `DriverRegistry` wraps script selection and argument packing behind a `BullmqDriver` trait keyed by version (`"5.x"` -> `BullmqV5Driver`). `JobService` and `QueueService` talk to the trait rather than hardcoding v5 scripts everywhere, giving us a clean seam to plug in v4 or future BullMQ drivers later. We also enforce **Redis 6.2+** up front when creating a connection, because BullMQ v5 relies on Redis 6.2+ semantics — failing fast at connection setup is much better than hitting cryptic Lua errors mid-inspection.
+
+---
+
+## Keeping Redis Connections Thread-Safe Inside `AppState`
+
+Once Bullastrator is connected to Redis, dozens of UI actions hit `AppState` concurrently: tabs refreshing job counts, a user clicking into job details, and folder views syncing queue metadata. Opening a fresh TCP/TLS connection to Redis on every request would kill the snappy desktop feel, yet sharing mutable connection state across async Tokio tasks requires careful ownership.
+
+Inside `bullastrator_core/src/state.rs`, `AppState` caches `deadpool_redis` connection pools (`redis_connections`) and `QueueService` handles (`queue_services`) keyed by `connection_id`, wrapped in **`Arc<RwLock<HashMap<String, ...>>>`**:
+
+- **Many concurrent readers:** Normal queue and job operations acquire a read lock, clone the cheap `Arc`-backed pool handle, and release the lock immediately — so multiple tabs, UI panes, or HTTP users never block each other while reading from Redis.
+- **Exclusive writer on mutation:** Only when a connection is initialized for the first time, or updated/deleted (requiring cache invalidation so new credentials or TLS flags take effect right away), does a task take the write lock.
+
+That gives us thread-safe, multi-owner access across Tauri commands and Axum handlers without sacrificing concurrency.
+
+### Preventing Duplicate Queue Scans with `SyncLockGuard`
+
+Queue discovery (`sync_queues`) scans Redis keys and syncs discovered queue names into SQLite. If a user double-clicks sync or triggers overlapping refreshes, two scans racing on the same connection waste Redis CPU and collide on storage writes.
+
+`ConnectionService` solves this with an in-memory `Arc<Mutex<HashSet<String>>>` and an RAII **`SyncLockGuard`**. Acquiring the guard inserts the `connection_id` into the active set; dropping the guard automatically removes it — even if the Redis scan fails halfway through and returns an error early.
+
+### Where this design hits its limit
+
+Process-local `RwLock` maps and `SyncLockGuard` work great for a single-process desktop app or a single self-hosted `bullastrator` web server. If you ever run **two or more `bullastrator_web` instances** behind a load balancer against a shared database, two limits show up immediately:
+
+1. Two admins hitting different instances can trigger `sync_queues` on the same connection simultaneously.
+2. Updating a connection on Server A invalidates Server A's `RwLock` cache, while Server B keeps serving stale pooled credentials until restarted.
+
+Scaling beyond a single web instance would mean moving sync locks into Redis (`SET NX PX`) and publishing cache-invalidation events over Redis Pub/Sub so every instance drops stale pools together.
+
+---
+
+## Why `bullastrator_core` Never Touches Tauri or Axum
+
+One last rule ties Plan 1 together: `bullastrator_core` knows nothing about Tauri windows, HTTP cookies, or Axum routers. All authorization, encryption, Redis pooling, and BullMQ Lua execution live here as pure async Rust services. That single boundary is what later allowed us to take a Tauri desktop app and ship a multi-user web server and CLI from the exact same engine.

@@ -1,50 +1,73 @@
-# Plan 6: CLI & Single-Binary Deployment
+# Plan 6: One Binary to Self-Host — The Bullastrator CLI Story
 
-Status: **🔄 in progress** (active on `feat/bullastrator-cli`)
+> Status: **🔄 in progress** · Active on `feat/bullastrator-cli` (`crates/bullastrator_cli/`)
 
-Single-binary server CLI (`bullastrator`) embedding the SvelteKit web UI,
-Axum API server, SQLite migrations, persistent headless key management, and
-signed self-updates.
+Once `bullastrator_web` could embed the SvelteKit frontend directly inside
+Axum, deploying Bullastrator on a team VM suddenly didn't need Docker Compose,
+Node.js, or an Nginx reverse proxy just to serve static assets. `bullastrator_cli`
+turns the whole web application into a single PocketBase-style binary: run
+`bullastrator start`, answer a few first-run prompts, and your queue dashboard
+is live.
 
-## Architecture & Boundaries
+---
 
-- **`crates/bullastrator_cli/`**: Parses subcommands with `clap` (`cli.rs`),
-  manages `~/.config/bullastrator/config.json` (`config.rs`), runs interactive
-  first-run prompts (`onboarding.rs`), verifies/applies binary updates
-  (`updater.rs`), and boots `bullastrator_web::server::serve_with_config` with
-  `serve_frontend: true`.
-- **Headless key persistence**: Uses `BULLASTRATOR_ENCRYPTION_KEY` or
-  `encryption.key` (`0600` beside `config.json`) via
-  `initialize_encryption_key_from_file`.
-- **Operator guide**: [`docs/getting_started/cli_deployment.md`](getting_started/cli_deployment.md).
+## Why `clap` Replaced Our Custom Argument Parser
 
-## Feature Milestones
+The very first version of `bullastrator_cli` shipped with a ~250-line
+hand-rolled parser reading `std::env::args()`. At the start, when there were
+only `start` and `init` and a couple of flags, writing it manually kept the
+dependency tree tiny.
 
-### M1: CLI Command Surface & Configuration
-- [x] `clap` subcommands: `start`, `init` (alias `configure`), `config`, `update`
-- [x] Config resolution (`--config` / `BULLASTRATOR_CONFIG` / XDG default `~/.config/bullastrator/config.json`)
-- [x] Persistent `Config` fields (`bind_address`, `port`, `database_path`, `encryption_key_path`, `theme_color`, `vpn_restricted`)
-- [x] CLI override flags (`--bind`, `--port`, `--db-path`, `--key-file`, `--theme-color`, `--vpn-restricted`, `--no-vpn-restricted`, `--non-interactive`, `--reconfigure`)
-- [x] Interactive onboarding prompts with theme preset picker (`THEME_PRESETS` + hex)
+That simplicity didn't last. As soon as real deployment options piled on —
+`--vpn-restricted` conflicting with `--no-vpn-restricted`, validating `--port`
+is `>= 1`, supporting `--non-interactive` overrides for provisioning scripts,
+subcommand aliases (`configure`), and clean `--help` / `--version` output —
+hand-written argument parsing became noisy and fragile.
 
-### M2: Embedded Web Server & Security Hardening
-- [x] Embedded `build/` static UI served by `bullastrator_web` without external Node runtime
-- [x] Runtime `themeColor` injection into served HTML
-- [x] Persistent `encryption.key` initialization for headless VMs
-- [x] `vpn_restricted` IP middleware allowing loopback, RFC1918, IPv6 ULA/link-local, and `100.64.0.0/10` CGNAT
-- [ ] Optional TLS / reverse-proxy `X-Forwarded-For` trust & `secure_cookies` config flag exposed in `config.json` / CLI
+So we replaced the custom parser with **`clap` derive** (`cli.rs`), while still
+mapping `clap`'s structs into our own clean `Command` enum. Keeping that
+internal enum means CLI parsing tests (`tests/cli.rs`) stay decoupled from
+`clap` internals, and adding new flags takes a few annotated fields instead of
+bespoke match arms. The trade-off is a modest compile-time dependency in a
+workspace that already compiles `sqlx`, `axum`, and `reqwest`.
 
-### M3: Signed Self-Updater & Release Packaging
-- [x] `cli-latest.json` manifest check (`bullastrator update --check`) with custom `--manifest-url` / `--pubkey` overrides
-- [x] SHA-256 + Minisign signature verification and atomic binary replacement
-- [x] Release workflow (`build-cli` + `install.sh`) in `.github/workflows/release.yml`
-- [ ] Live end-to-end verification of `install.sh` and `bullastrator update` against a tagged GitHub release
-- [ ] Clean-room Linux VM validation (`systemd` unit, backup/restore of `bullastrator.db` + `encryption.key`)
+---
 
-## Verification
+## Interactive Onboarding vs Headless Automation
 
-```bash
-npm run build
-cd crates
-cargo test -p bullastrator-cli
-```
+On a developer's VPS, `bullastrator start` creates `~/.config/bullastrator/config.json`
+interactively (`onboarding.rs`), walking through bind address, port, SQLite path,
+`encryption.key` path, theme color presets, and VPN IP restriction. In CI or
+automated VM provisioning, interactive prompts hang. Passing `--non-interactive`
+with override flags skips prompting completely while persisting the exact same
+`config.json` format.
+
+As covered in [Plan 2](PLAN_2_STORAGE_AND_SECURITY.md), headless Linux VMs
+can't rely on desktop keyrings (`keyutils` drops on reboot; `dbus-secret-service`
+doesn't exist). Generating a `0600` `encryption.key` file beside `config.json`
+— with `BULLASTRATOR_ENCRYPTION_KEY` taking precedence — ensures encrypted Redis
+credentials survive reboots without manual re-entry. The operational contract is
+simple: back up `encryption.key` alongside `bullastrator.db`, because losing
+the key makes saved Redis passwords unrecoverable.
+
+---
+
+## Built-In Signed Self-Updates (`bullastrator update`)
+
+Waiting on distro packages (`apt`, `rpm`, `brew`) slows down shipping fixes to
+self-hosted users. Inspired by modern single-binary CLIs, `bullastrator update`
+fetches `cli-latest.json`, verifies the **SHA-256** checksum and **Minisign**
+signature against the embedded public key (overridable via `--pubkey` and
+`--manifest-url` for forks), and atomically swaps the running binary. The
+trade-off is file permissions: if installed system-wide in `/usr/local/bin`,
+operators run `sudo bullastrator update` and restart their `systemd` unit.
+
+---
+
+## What Remains Before Shipping
+
+- Expose `secure_cookies` and optional trusted proxy (`X-Forwarded-For`)
+  configuration in `config.json` and CLI flags for reverse-proxied HTTPS setups.
+- Run live end-to-end verification of `install.sh` and `bullastrator update`
+  against a tagged GitHub release, plus a clean-room `systemd` VM backup and
+  restore drill (`bullastrator.db` + `encryption.key`).
