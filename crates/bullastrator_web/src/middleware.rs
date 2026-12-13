@@ -1,28 +1,44 @@
 use std::net::{IpAddr, SocketAddr};
 
 use axum::{
+    Json,
     body::Body,
     extract::{ConnectInfo, State},
     http::{Request, StatusCode},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use axum_extra::extract::CookieJar;
 use bullastrator_core::state::AppState;
 
 use crate::models::{user::AuthenticatedUser, workspace::RequiredWorkspaceRole};
 
+fn forbidden_json(message: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({ "error": message })),
+    )
+        .into_response()
+}
+
 pub async fn vpn_restriction_middleware(
     State(state): State<AppState>,
     request: Request<Body>,
     next: Next,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, Response> {
     if state.settings.vpn_restricted {
-        if let Some(ConnectInfo(addr)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
-            if !is_private_or_vpn_ip(addr.ip()) {
-                tracing::warn!(remote_ip = %addr.ip(), "blocked request from non-private IP");
-                return Err(StatusCode::FORBIDDEN);
-            }
+        let Some(ConnectInfo(addr)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
+            tracing::warn!("blocked request without ConnectInfo while vpn_restricted is enabled");
+            return Err(forbidden_json(
+                "Access denied: unable to verify client IP while VPN restriction is enabled.",
+            ));
+        };
+
+        if !is_private_or_vpn_ip(addr.ip()) {
+            tracing::warn!(remote_ip = %addr.ip(), "blocked request from non-private IP");
+            return Err(forbidden_json(
+                "Access denied: Bullastrator is restricted to private/VPN networks.",
+            ));
         }
     }
 
