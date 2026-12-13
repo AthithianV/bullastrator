@@ -8,6 +8,8 @@ Bullastrator gives developers a powerful interface for working with BullMQ queue
 
 Built with **Rust, Tauri, Svelte, TypeScript, Redis, and BullMQ**.
 
+📖 **[Read the Architecture & Engineering Plans →](#-architecture--engineering-plans)**
+
 ---
 
 ## ✨ Why Bullastrator?
@@ -115,67 +117,56 @@ Watch Bullastrator in action:
 
 ## 🧑‍💻 Getting Started
 
-### Prerequisites
+### Self-Hosted Web Server (CLI)
 
-Make sure you have the following installed:
+Install the single binary and run interactive onboarding:
 
-- [Node.js](https://nodejs.org/)
-- [Rust](https://www.rust-lang.org/)
-- Redis
-- Tauri prerequisites for your operating system
+```bash
+curl -fsSL https://github.com/AthithianV/bullastrator/releases/latest/download/install.sh | sh
+bullastrator start
+```
 
-### Clone the repository
+Manage the service with `bullastrator status`, `logs -f`, `restart`, `stop`, and `update`.
+
+### Local Development
+
+**Prerequisites:** [Node.js](https://nodejs.org/), [Rust](https://www.rust-lang.org/), Redis, and Tauri OS prerequisites.
 
 ```bash
 git clone https://github.com/athithianv/bullastrator.git
 cd bullastrator
-```
-
-### Install dependencies
-
-```bash
 npm install
-```
 
-### Start development
-
-```bash
+# Run the desktop app
 npm run tauri dev
-```
 
-Bullastrator can then connect to your local Redis instance:
-
-```text
-127.0.0.1:6379
-```
-
-### How to start web
-
-```bash
+# Or run the web API server (in crates/) alongside the frontend (npm run dev)
 cd crates && cargo watch -c -x check -x 'run -p bullastrator-web'
 ```
 
----
-
-## 🔌 Redis Connection
-
-Bullastrator connects directly to your Redis instance.
-
-Example:
-
-```text
-Host:     127.0.0.1
-Port:     6379
-Password: ********
-```
+Connect to your Redis instance (default `127.0.0.1:6379`) from the app UI.
 
 ---
 
-## 🗺️ Project Status
+## 🗺️ Architecture & Engineering Plans
 
-Bullastrator is currently under active development.
+Bullastrator is under active development. The [`docs/`](docs/PLAN_0_GENERAL.md) directory documents the architectural trade-offs, system design decisions, and v1.0 roadmap:
 
-The core queue and job management functionality is already available, while advanced search, security, performance improvements, flow management, and collaboration features are being developed.
+| # | Plan | Focus | Status |
+| --- | --- | --- | --- |
+| 0 | [Overview](docs/PLAN_0_GENERAL.md) | Architecture map, principles, and v1.0 definition | Living |
+| 1 | [Core & BullMQ Drivers](docs/PLAN_1_CORE_AND_DRIVERS.md) | Why Tauri, embedding BullMQ's Lua scripts in Rust, and Redis state | ✅ Done |
+| 2 | [Storage & Security](docs/PLAN_2_STORAGE_AND_SECURITY.md) | Why SQLite, hashed sessions over JWTs, and AES-256-GCM key storage | ✅ Done |
+| 3 | [Desktop Shell](docs/PLAN_3_DESKTOP_SHELL.md) | Direct Tauri IPC vs localhost HTTP and native OS integration | ✅ Done |
+| 4 | [Web & RBAC](docs/PLAN_4_WEB_AND_RBAC.md) | Simplifying RBAC to two roles and embedding the SPA in Axum | ✅ Done |
+| 5 | [Frontend UI](docs/PLAN_5_FRONTEND_UI.md) | One Svelte 5 bundle across Desktop & Web via runtime detection | ✅ Done |
+| 6 | [CLI & Deployment](docs/PLAN_6_CLI_AND_DEPLOYMENT.md) | Single-binary self-hosting (`bullastrator_cli`) and signed updates | 🔄 In progress |
+| 7 | [Granular Queue RBAC](docs/PLAN_7_GRANULAR_QUEUE_RBAC.md) | Bringing least-privilege permissions down to individual queues | 📅 Planned |
+| 8 | [Worker Orchestration](docs/PLAN_8_WORKER_ORCHESTRATION.md) | Live worker discovery, lifecycle controls, and BullMQ Flows | 📅 Planned |
+| 9 | [Testing & Release](docs/PLAN_9_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
+| 10 | [Search & Monitoring](docs/PLAN_10_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
+
+See also [Inspiration & Prior Art](docs/INSPIRATION.md).
 
 ---
 
