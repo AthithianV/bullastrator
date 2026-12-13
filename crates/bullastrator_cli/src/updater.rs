@@ -44,11 +44,13 @@ pub async fn run_update(opts: UpdateOptions) -> Result<()> {
     println!("Checking for updates ({manifest_url})...");
     let client = reqwest::Client::builder()
         .user_agent(format!("bullastrator-cli/{current_raw}"))
-        .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
         .build()?;
 
     let manifest: ReleaseManifest = client
         .get(&manifest_url)
+        .timeout(Duration::from_secs(30))
         .send()
         .await
         .with_context(|| format!("Failed to fetch release manifest from {manifest_url}"))?
@@ -83,6 +85,7 @@ pub async fn run_update(opts: UpdateOptions) -> Result<()> {
 
     let archive_bytes = client
         .get(&asset.url)
+        .timeout(Duration::from_secs(600))
         .send()
         .await
         .with_context(|| format!("Failed to download release asset from {}", asset.url))?
