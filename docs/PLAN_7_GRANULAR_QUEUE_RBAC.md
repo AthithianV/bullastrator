@@ -1,56 +1,71 @@
-# Plan 7: Granular Queue-Level RBAC
+# Plan 7: Bringing RBAC Down to Individual Queues
 
-Status: **📅 planned** (v1.0 requirement)
+> Status: **📅 planned** · Required for v1.0 (`crates/docs/user_management.md`)
 
-Extend Bullastrator's permission model from workspace/connection scope down to
-**individual queues** (and explicit capability granularity), so team members
-can be restricted to specific queues within a shared Redis connection.
+Right now, Bullastrator's web RBAC stops at the **connection** boundary. If a
+workspace `MEMBER` is granted `EDITOR` on a Redis connection, they can inspect
+and retry jobs on *every* queue living in that Redis instance. That works well
+for small teams or isolated staging environments, yet real production Redis
+hosts often mix harmless queues (`email-notifications`) alongside sensitive
+ones (`billing-payouts`, `auth-tokens`).
 
-## Context & Current State
+Plan 7 brings least-privilege access down to individual queues — without
+reintroducing the complexity we cleaned out in [Plan 4](PLAN_4_WEB_AND_RBAC.md).
 
-Today (`crates/docs/user_management.md`), `WorkspaceRole::MEMBER` users receive
-per-connection roles (`VIEWER` or `EDITOR` in `user_connection_roles`), and all
-folders, queues, and jobs under that connection inherit that single role.
-Legacy `user_folder_roles` / `user_queue_roles` tables were dropped in
-`m2026_12_06_01_simplify_roles.sql` before introducing a clean, unified
-resolution model.
+---
 
-## Design Goals
+## Layering Queue Overrides on Connection Roles
 
-1. **Predictable precedence**: `GLOBAL_ADMIN` > Workspace `ADMIN` > Queue-level
-   override (if present) > Connection-level default (`user_connection_roles`).
-2. **Least surprise for listing**: A user with queue-level grants (even without
-   a blanket connection grant) sees only the granted queues in `Explorer`,
-   `QueueSearch`, and `FolderList`.
-3. **Fine-grained action separation**: Distinguish read inspection (`VIEWER`),
-   job operations like retry/promote/add (`OPERATOR` or `EDITOR`), and
-   destructive/queue-admin actions like pause/drain/delete-all (`EDITOR` /
-   connection-scoped admin).
+When designing granular queue access, the tempting extreme is throwing away
+connection-level roles and forcing admins to grant every queue manually. Anyone
+who has managed a Redis cluster with 40 BullMQ queues knows how tedious that
+gets when onboarding a new developer who just needs read-only access to staging.
 
-## Feature Milestones
+Instead, we plan to **layer `user_queue_roles` on top of `user_connection_roles`**
+with clear precedence:
 
-### M1: Data Model & SQLite Migration
-- [ ] Design `user_queue_roles` schema (`user_id`, `connection_id`, `queue_name` or `queue_id`, `role`, timestamps) with `UNIQUE` constraint and `CHECK` constraints
-- [ ] Decide action-tier enum (`VIEWER`, `OPERATOR`, `EDITOR` — or capability flags) and document exact capabilities per tier
-- [ ] Add forward-only SQLite migration in `crates/bullastrator_storage/src/migration/` with cascade cleanup on connection removal or workspace member removal
-- [ ] Add `UserQueueRole` model and `UserRoleRepository` CRUD/query methods
+> `GLOBAL_ADMIN` → Workspace `ADMIN` → Queue override (if present) → Connection default
 
-### M2: Core Permission Resolution (`bullastrator_core`)
-- [ ] Implement `QueueService::authorize_queue(connection_id, queue_name, user_id, required_role)` and wire `JobService` / `QueueService` methods through it
-- [ ] Update `ConnectionService::list_queues` and `QueueService::list_queues` to return only queues readable by the acting user
-- [ ] Update `FolderService::list` / `queues` to filter folder contents by queue-level read access (and hide inaccessible queues inside the default connection folder)
-- [ ] Ensure `TabService` validates queue access when opening or refreshing a queue tab
+A small team can keep assigning a single connection role, while a larger team
+can leave a member with no blanket connection grant (or `VIEWER` by default)
+and grant `EDITOR` or `VIEWER` only on specific queues. The cost of that
+flexibility is that queue listing (`ConnectionService::list_queues`,
+`FolderService`, `TabService`) can no longer return a connection's synced queue
+list verbatim — every read path becomes user-scoped.
 
-### M3: Web API & Role Management Endpoints (`bullastrator_web`)
-- [ ] Extend `GET /roles`, `GET /roles/options`, `POST /roles`, `PATCH /roles/{role_id}`, `DELETE /roles/{role_id}` to support `entityType = QUEUE` (`QUEUE:<user_id>:<connection_id>:<queue_name>`)
-- [ ] Allow Workspace `ADMIN` (in addition to `GLOBAL_ADMIN`) to manage queue-level grants within their own workspace
-- [ ] Update [`crates/docs/user_management.md`](../crates/docs/user_management.md) and [`crates/docs/web.md`](../crates/docs/web.md) with the updated matrix and endpoints
+---
 
-### M4: Frontend Role Management & Guarded UI (`src/`)
-- [ ] Add a `Queues` tab inside `RoleManagement.svelte` (scoped by workspace/connection, searchable, paginated)
-- [ ] Surface effective per-queue permissions in `Explorer.svelte`, `QueueToolbar.svelte`, `JobView.svelte`, and `QueueSearch.svelte`
-- [ ] Disable/hide unauthorized job mutations and destructive actions per queue rather than only per connection
+## Why We Still Won't Add Folder-Level Roles
 
-### M5: Exhaustive RBAC Verification
-- [ ] Integration tests in `crates/bullastrator_core/tests/` verifying override precedence (queue override > connection default, deny-by-default for `MEMBER` with no grants, cascade cleanup)
-- [ ] Web middleware/controller tests verifying HTTP `403` on unauthorized queue & job endpoints
+People naturally ask: *"Why not assign permissions to folders?"* Early on we
+actually had `user_folder_roles`, and dropped it for good reason. In
+Bullastrator, folders are **UI views, not security containers**: the same queue
+can be added to multiple custom folders, and every queue always lives inside the
+non-editable default connection folder. Assigning an ACL to a folder creates
+impossible conflicts and accidental privilege escalation through the default
+folder. Keeping security anchored strictly to `workspace → connection → queue`
+keeps the rulebook easy to reason about.
+
+---
+
+## Keying Grants by `(connection_id, queue_name)`
+
+BullMQ queues are dynamic — they can be flushed from Redis and re-discovered
+during `sync_queues`. If queue permissions only pointed at an internal `queues.id`
+UUID that gets deleted and re-created during a sync cycle, admins would silently
+lose permissions. Keying `user_queue_roles` by `(user_id, connection_id, queue_name)`
+keeps grants durable across Redis flushes (at the minor cost that renaming a
+queue in application code creates a new name without automatic migration).
+
+---
+
+## What Remains to Build
+
+- Add the `user_queue_roles` SQLite migration (with clear action tiers separating
+  read inspection, job retries/edits, and destructive queue controls) and
+  cascade cleanup when workspace members or connections are removed.
+- Thread per-queue authorization and user-filtered queue lists through
+  `QueueService`, `JobService`, `FolderService`, and `TabService`.
+- Extend `/roles` and `/roles/options` with Workspace `ADMIN` scoping, add a
+  searchable `Queues` tab inside `RoleManagement.svelte`, and enforce per-queue
+  permissions across the UI and RBAC integration tests.
