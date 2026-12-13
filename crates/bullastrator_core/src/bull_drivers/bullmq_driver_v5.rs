@@ -1,5 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::{Context, Result};
 use rmp_serde::Serializer;
 use serde::Serialize;
 use serde_json::Value;
@@ -32,15 +33,16 @@ impl BullmqDriver for BullmqV5Driver {
         job_name: &str,
         data: &Value,
         opts: &JobOptions,
-    ) -> Vec<Vec<u8>> {
+    ) -> Result<Vec<Vec<u8>>> {
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .context("System clock before UNIX_EPOCH")?
+            .as_millis() as i64;
         let args_array = (
             format!("{}:{}:", prefix, queue_name),
             String::new(),
             job_name.to_string(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as i64,
+            timestamp_ms,
             serde_json::Value::Null,
             serde_json::Value::Null,
             serde_json::Value::Null,
@@ -51,15 +53,15 @@ impl BullmqDriver for BullmqV5Driver {
         let mut args_packed = Vec::new();
         args_array
             .serialize(&mut Serializer::new(&mut args_packed))
-            .unwrap();
+            .context("Failed to serialize job arguments")?;
 
         let data_json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
 
         let mut opts_packed = Vec::new();
         opts.serialize(&mut Serializer::new(&mut opts_packed))
-            .unwrap();
+            .context("Failed to serialize job options")?;
 
-        vec![args_packed, data_json.into_bytes(), opts_packed]
+        Ok(vec![args_packed, data_json.into_bytes(), opts_packed])
     }
 
     fn add(

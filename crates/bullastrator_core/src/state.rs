@@ -33,18 +33,22 @@ pub struct AppState {
 pub struct ServerSettings {
     pub theme_color: String,
     pub vpn_restricted: bool,
+    pub secure_cookies: bool,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            theme_color: "#00CADB".into(),
+            vpn_restricted: false,
+            secure_cookies: false,
+        }
+    }
 }
 
 impl AppState {
     pub async fn new(pool: SqlitePool) -> Result<Self> {
-        Self::new_with_settings(
-            pool,
-            ServerSettings {
-                theme_color: "#00CADB".into(),
-                vpn_restricted: false,
-            },
-        )
-        .await
+        Self::new_with_settings(pool, ServerSettings::default()).await
     }
 
     pub async fn new_with_settings(pool: SqlitePool, settings: ServerSettings) -> Result<Self> {

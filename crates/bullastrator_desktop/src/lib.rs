@@ -18,8 +18,11 @@ pub use commands::workspace_command::*;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    initialize_encryption_key().unwrap_or_else(|error| panic!("{error}"));
-    let app_state = tauri::async_runtime::block_on(async {
+    if let Err(error) = initialize_encryption_key() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+    let app_state = match tauri::async_runtime::block_on(async {
         let pool = bullastrator_storage::initialize_database()
             .await
             .map_err(|error| format!("Failed to initialize database: {error}"))?;
@@ -31,10 +34,15 @@ pub fn run() {
             .await
             .map_err(|error| format!("Failed to initialize default desktop user: {error}"))?;
         Ok::<AppState, String>(state)
-    })
-    .unwrap_or_else(|error| panic!("{error}"));
+    }) {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    };
 
-    tauri::Builder::default()
+    if let Err(error) = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
         .on_window_event(|window, event| {
@@ -45,10 +53,9 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let _ = app
-                .get_webview_window("main")
-                .expect("no main window")
-                .set_focus();
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focus();
+            }
 
             for arg in args {
                 if arg.starts_with("bullastrator://") {
@@ -178,5 +185,8 @@ pub fn run() {
             show_main_window,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    {
+        eprintln!("error while running tauri application: {error}");
+        std::process::exit(1);
+    }
 }

@@ -51,7 +51,8 @@ export const useGetJobById = () => {
       !!debouncedId &&
       !!queueState.queueName &&
       !!queueState.connectionId &&
-      !!queueState.currentStatus;
+      !!queueState.currentStatus &&
+      tabStore.activeTab === queueState.tabId;
 
     return {
       queryKey: [
@@ -133,7 +134,11 @@ export const useGetJobLog = () => {
     };
 
     const isEnabled =
-      !!jobId && !!queueState.queueName && !!queueState.connectionId && !!queueState.currentStatus;
+      !!jobId &&
+      !!queueState.queueName &&
+      !!queueState.connectionId &&
+      !!queueState.currentStatus &&
+      tabStore.activeTab === queueState.tabId;
 
     return {
       queryKey: [
@@ -179,7 +184,10 @@ export const useGetJobCountInQueue = () => {
           },
         ),
       staleTime: 5 * 1000,
-      enabled: !!queueState.queueName && !!queueState.connectionId,
+      enabled:
+        !!queueState.queueName &&
+        !!queueState.connectionId &&
+        tabStore.activeTab === queueState.tabId,
     };
   });
 };

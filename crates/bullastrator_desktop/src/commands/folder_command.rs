@@ -1,9 +1,6 @@
-use bullastrator_core::{
-    models::folder::ReadQueueWithCounts,
-    state::AppState,
-};
+use bullastrator_core::{models::folder::ReadQueueWithCounts, state::AppState};
 use bullastrator_storage::models::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
-use tauri::{command, State};
+use tauri::{State, command};
 
 async fn user_id(state: &AppState) -> Result<String, String> {
     state
@@ -15,25 +12,50 @@ async fn user_id(state: &AppState) -> Result<String, String> {
 }
 
 #[command]
-pub async fn create_folder(state: State<'_, AppState>, data: CreateFolder) -> Result<Folder, String> {
+pub async fn create_folder(
+    state: State<'_, AppState>,
+    data: CreateFolder,
+) -> Result<Folder, String> {
     let user_id = user_id(&state).await?;
-    state.folders.create(&user_id, data).await.map_err(|error| error.to_string())
+    state
+        .folders
+        .create(&user_id, data)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[command]
-pub async fn get_all_folders(state: State<'_, AppState>, connection_id: String) -> Result<Vec<FolderWithQueues>, String> {
+pub async fn get_all_folders(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<Vec<FolderWithQueues>, String> {
     let user_id = user_id(&state).await?;
-    state.folders.list(&connection_id, &user_id).await.map_err(|error| error.to_string())
+    state
+        .folders
+        .list(&connection_id, &user_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[command]
-pub async fn get_folder_by_id(state: State<'_, AppState>, id: String) -> Result<Option<Folder>, String> {
+pub async fn get_folder_by_id(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<Folder>, String> {
     let user_id = user_id(&state).await?;
-    state.folders.get(&id, &user_id).await.map_err(|error| error.to_string())
+    state
+        .folders
+        .get(&id, &user_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[command]
-pub async fn update_folder(state: State<'_, AppState>, id: String, title: String) -> Result<Folder, String> {
+pub async fn update_folder(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<Folder, String> {
     let user_id = user_id(&state).await?;
     state
         .folders

@@ -99,7 +99,7 @@ impl WorkspaceRepository {
     }
 
     pub async fn create(&self, user_id: &str, data: CreateWorkspace) -> Result<Workspace> {
-        let _ = self.check_if_workspace_already_exists(&data.name).await?;
+        self.check_if_workspace_already_exists(&data.name).await?;
 
         let id = Uuid::new_v4().to_string();
 
@@ -317,7 +317,7 @@ impl WorkspaceRepository {
         data: UpdateWorkspace,
     ) -> Result<Workspace> {
         if let Some(name) = data.name.as_deref() {
-            let _ = self.check_if_workspace_already_exists(name).await?;
+            self.check_if_workspace_already_exists(name).await?;
         }
 
         let result = sqlx::query(
@@ -415,7 +415,7 @@ impl WorkspaceRepository {
         )
         .bind(&data.user_id)
         .bind(&data.workspace_id)
-        .bind(&data.role.to_string())
+        .bind(data.role.to_string())
         .execute(&self.pool)
         .await?;
 

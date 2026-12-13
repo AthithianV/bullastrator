@@ -42,10 +42,13 @@
                 },
             });
         } else {
+            const existingQueueParams =
+                tabExists.params.type === "QUEUE" ? tabExists.params : undefined;
             await updateTab({
                 id: tabExists.id,
                 data: {
                     params: {
+                        ...existingQueueParams,
                         connectionId,
                         type: "QUEUE",
                         queueName: queueName,

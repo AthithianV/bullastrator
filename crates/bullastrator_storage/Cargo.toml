@@ -1,9 +1,9 @@
 [package]
 name = "bullastrator-storage"
-version = "0.1.0"
+version.workspace = true
 description = "Bullastrator - Layer when redis queues are accessed."
-authors = ["Athithian"]
-edition = "2021"
+authors.workspace = true
+edition.workspace = true
 
 
 [lib]

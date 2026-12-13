@@ -185,12 +185,11 @@ impl ConnectionService {
             .get_credential_insecure(connection_id)
             .await?;
 
-        if connection.is_none() {
+        let Some(mut connection) = connection else {
             return Err(BullastratorError::NotFound(
                 "connection not found".to_string(),
             ));
-        }
-        let mut connection = connection.unwrap();
+        };
         let stored_password = connection.password.take();
         let was_encrypted = stored_password
             .as_deref()
@@ -336,7 +335,7 @@ pub async fn test_redis_connection_service(data: &CreateConnection) -> crate::er
         data.is_tls_enabled,
     )?;
 
-    let client = redis::Client::open(url).map_err(|e| BullastratorError::Redis(e))?;
+    let client = redis::Client::open(url).map_err(BullastratorError::Redis)?;
 
     let mut connection = timeout(
         Duration::from_secs(5),

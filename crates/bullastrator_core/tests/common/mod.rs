@@ -21,6 +21,7 @@ pub struct TestContext {
     pub tabs: TabService,
 }
 
+#[allow(clippy::expect_used)]
 pub async fn setup() -> TestContext {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)

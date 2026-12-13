@@ -89,7 +89,7 @@ impl UserService {
         if token.trim().is_empty() {
             return Ok(false);
         }
-        Ok(self.repository.revoke_session(&hash_token(token)).await?)
+        self.repository.revoke_session(&hash_token(token)).await
     }
 
     async fn create_auth_response(&self, user: User) -> Result<AuthResponse> {

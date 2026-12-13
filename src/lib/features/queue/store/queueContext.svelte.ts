@@ -78,26 +78,49 @@ export class QueueState {
     if (!params) return;
     this.connectionId = params.connectionId;
     this.queueName = params.queueName;
-    this.currentStatus = params.state;
+    this.currentStatus = params.state ?? "active";
     this.searchFilters = params.searchFilters ?? [];
 
     // Loop through statuses dynamically instead of hardcoding if/else
     Object.keys(this.statusStates).forEach((status) => {
       const s = status as JobStatus;
-      if (params.statusStates?.[s]) {
-        this.statusStates[s].selectedJob = params.statusStates[s].selectedJob;
-        this.statusStates[s].jobDetailsTab = params.statusStates[s].jobDetailsTab;
-      }
+      const saved = params.statusStates?.[s];
+      this.statusStates[s].selectedJob = saved?.selectedJob ?? null;
+      this.statusStates[s].jobDetailsTab = saved?.jobDetailsTab ?? null;
+      this.statusStates[s].jobViewSize = saved?.jobViewSize ?? (saved?.selectedJob ? 40 : 0);
     });
   }
 
   toJSON() {
+    const statusStates: Partial<
+      Record<
+        JobStatus,
+        {
+          selectedJob?: string | null;
+          jobDetailsTab?: JobDetailsTab | null;
+          jobViewSize?: number;
+        }
+      >
+    > = {};
+
+    (Object.keys(this.statusStates) as JobStatus[]).forEach((status) => {
+      const s = this.statusStates[status];
+      if (s.selectedJob !== null || s.jobDetailsTab !== null || s.jobViewSize > 0) {
+        statusStates[status] = {
+          selectedJob: s.selectedJob,
+          jobDetailsTab: s.jobDetailsTab,
+          jobViewSize: s.jobViewSize,
+        };
+      }
+    });
+
     return {
       type: "QUEUE" as const,
       connectionId: this.connectionId,
       queueName: this.queueName,
       state: this.currentStatus,
       searchFilters: $state.snapshot(this.searchFilters),
+      statusStates,
     };
   }
 

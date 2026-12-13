@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sqlx::{
     SqlitePool,
@@ -11,6 +11,12 @@ mod migration;
 
 pub mod models;
 pub mod repositories;
+
+pub fn default_database_path() -> PathBuf {
+    dirs_next::data_dir()
+        .unwrap_or_else(|| Path::new(".").to_path_buf())
+        .join("bullastrator/bullastrator.db")
+}
 
 pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
     // The migration runner needs this table before it can check whether the
@@ -43,16 +49,18 @@ pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
 }
 
 pub async fn initialize_database() -> anyhow::Result<SqlitePool> {
-    let data_path = dirs_next::data_dir()
-        .unwrap_or_else(|| Path::new(".").to_path_buf())
-        .join("bullastrator/bullastrator.db");
+    initialize_database_at(&default_database_path()).await
+}
 
+pub async fn initialize_database_at(data_path: &Path) -> anyhow::Result<SqlitePool> {
     if let Some(parent) = data_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
     }
 
     let options = SqliteConnectOptions::new()
-        .filename(&data_path)
+        .filename(data_path)
         .create_if_missing(true);
     let pool = SqlitePoolOptions::new().connect_with(options).await?;
 

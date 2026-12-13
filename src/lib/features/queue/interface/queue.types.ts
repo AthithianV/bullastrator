@@ -54,12 +54,19 @@ export interface QueueActionItem {
   className?: string;
 }
 
+export interface QueueStatusTabState {
+  selectedJob?: string | null;
+  jobDetailsTab?: JobDetailsTab | null;
+  jobViewSize?: number;
+}
+
 export interface QueueTabParams {
   type?: "QUEUE";
   connectionId: string;
   queueName: string;
   searchFilters?: JobFilterType[];
   state?: JobStatus;
+  statusStates?: Partial<Record<JobStatus, QueueStatusTabState>>;
 }
 
 export interface QueueDetails {

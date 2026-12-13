@@ -22,6 +22,7 @@
     const query = useGetAllQueues();
     const session = useGetSession();
     const activeWorkspace = useGetActiveWorkspace();
+    let expandedConnections = $state<string[]>([]);
     const isWorkspaceAdmin = $derived(
         !runtime.isWeb ||
             session.data?.role === "GLOBAL_ADMIN" ||
@@ -60,7 +61,11 @@
         {:else if query.data && query.data.length === 0}
             <EmptyConnectionSideBar />
         {:else}
-            <Accordion.Root class="w-full " type="multiple">
+            <Accordion.Root
+                class="w-full "
+                type="multiple"
+                bind:value={expandedConnections}
+            >
                 {#each query.data as conn (conn.id)}
                     <Accordion.Item
                         value={conn.id.toString()}
@@ -124,7 +129,12 @@
                             <CreateEditFolder connectionId={conn.id} />
                         {/if}
                         <Accordion.Content class={cn("pl-0")}>
-                            <FolderList connectionId={conn.id} />
+                            <FolderList
+                                connectionId={conn.id}
+                                isExpanded={expandedConnections.includes(
+                                    conn.id.toString(),
+                                )}
+                            />
                         </Accordion.Content>
                     </Accordion.Item>
                 {/each}

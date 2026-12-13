@@ -1,7 +1,12 @@
 [package]
 name = "bullastrator-cli"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[lib]
+name = "bullastrator_cli"
+path = "src/lib.rs"
 
 [[bin]]
 name = "bullastrator"
@@ -11,10 +16,23 @@ path = "src/main.rs"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true }
+tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 anyhow = { workspace = true }
+libc = "0.2"
 tracing-subscriber = { workspace = true }
 dirs-next = { workspace = true }
+base64 = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls-webpki-roots",
+] }
+flate2 = "1.1"
+tar = "0.4"
+sha2 = "0.10"
+hex = "0.4"
+semver = "1.0"
+minisign-verify = "0.3"
 
 bullastrator-storage = { path = "../bullastrator_storage" }
 bullastrator-core = { path = "../bullastrator_core" }

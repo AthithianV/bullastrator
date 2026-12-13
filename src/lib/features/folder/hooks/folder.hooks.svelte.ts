@@ -22,24 +22,22 @@ export const FOLDER_QUERY_KEY = ["folder"];
  */
 export const useGetAllFolders = (
   connectionId: string | null | (() => string | null),
+  enabled: boolean | (() => boolean) = true,
 ) => {
-  return createQuery(() => ({
-    queryKey: [
-      ...FOLDER_QUERY_KEY,
-      "list",
-      typeof connectionId === "function" ? connectionId() : connectionId,
-    ],
-    queryFn: () => {
-      const currentConnectionId =
-        typeof connectionId === "function" ? connectionId() : connectionId;
-      return invokeWrapper<ReadFolderWithQueuesModel[]>("get_all_folders", {
-        connectionId: currentConnectionId,
-      });
-    },
-    enabled: !!(
-      typeof connectionId === "function" ? connectionId() : connectionId
-    ),
-  }));
+  return createQuery(() => {
+    const currentConnectionId =
+      typeof connectionId === "function" ? connectionId() : connectionId;
+    const isEnabled = typeof enabled === "function" ? enabled() : enabled;
+
+    return {
+      queryKey: [...FOLDER_QUERY_KEY, "list", currentConnectionId],
+      queryFn: () =>
+        invokeWrapper<ReadFolderWithQueuesModel[]>("get_all_folders", {
+          connectionId: currentConnectionId,
+        }),
+      enabled: !!currentConnectionId && isEnabled,
+    };
+  });
 };
 
 /** Fetch folders for all connections in the active workspace. */
@@ -78,6 +76,7 @@ export const useGetFolderById = () => {
       invokeWrapper<ReadFolderModel>("get_folder_by_id", {
         id: folderState.tabId,
       }),
+    enabled: !!folderState.tabId && folderState.tabId === tabStore.activeTab,
   }));
 };
 
@@ -214,8 +213,7 @@ export const useToggleQueueInFolder = () => {
       queryClient.invalidateQueries({
         queryKey: [...FOLDER_QUERY_KEY, "queues", variables.folderId],
       });
-      queryClient.invalidateQueries({ queryKey: [ ...FOLDER_QUERY_KEY,
-      "list"] });
+      queryClient.invalidateQueries({ queryKey: [...FOLDER_QUERY_KEY, "list"] });
     },
   }));
 };

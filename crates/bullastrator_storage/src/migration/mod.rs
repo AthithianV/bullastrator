@@ -41,4 +41,8 @@ pub const MIGRATIONS: &[Migration] = &[
         version: "m2026_12_06_04_user_scoped_tabs",
         sql: include_str!("m2026_12_06_04_user_scoped_tabs.sql"),
     },
+    Migration {
+        version: "m2026_12_12_01_ensure_default_folders",
+        sql: include_str!("m2026_12_12_01_ensure_default_folders.sql"),
+    },
 ];

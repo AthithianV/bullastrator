@@ -1,9 +1,9 @@
 [package]
 name = "bullastrator-desktop"
-version = "0.2.5"
+version.workspace = true
 description = "Bullastrator Desktop - Desktop Version of Bullastrator Web."
-authors = ["Athithian"]
-edition = "2021"
+authors.workspace = true
+edition.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

@@ -129,7 +129,7 @@ impl JobDetails {
 
         // Options
         let opts_raw = map.get("opts").map(|s| s.as_str()).unwrap_or("{}");
-        let opts: JobOptions = serde_json::from_str(opts_raw).unwrap_or_else(|_| JobOptions {
+        let opts: JobOptions = serde_json::from_str(opts_raw).unwrap_or(JobOptions {
             priority: None,
             delay: None,
             attempts: None,
@@ -178,7 +178,7 @@ impl JobDetails {
 }
 
 impl Job {
-    pub fn from_hmget_values(id: String, raw_data: &Vec<Option<String>>) -> Self {
+    pub fn from_hmget_values(id: String, raw_data: &[Option<String>]) -> Self {
         // Follow HMGET order:
         // 0: name
         // 1: timestamp
