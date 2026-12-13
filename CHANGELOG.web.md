@@ -1,5 +1,29 @@
 CHANGELOG.web.md
 
+### [0.2.6] - 14-12-2026
+
+#### Added
+- **Single-Binary CLI & Embedded Web Server (`bullastrator_cli`)**:
+  - Embedded the SvelteKit frontend bundle inside `bullastrator_web` so one binary serves both the UI and Axum API.
+  - Added `clap`-based CLI subcommands (`start`, `stop`, `restart`, `status`, `logs`, `init`/`configure`, `config`, `update`) with interactive first-run onboarding, `--non-interactive` flags, background service management, and theme color presets.
+  - Added Linux signed self-updates (`bullastrator update` / `--check`) verified with SHA-256 and Minisign, alongside `scripts/install.sh`.
+- **Headless Encryption Key Persistence**:
+  - Persisted a `0600` `encryption.key` file next to `config.json` (with `BULLASTRATOR_ENCRYPTION_KEY` precedence) so encrypted Redis passwords survive headless VM reboots.
+- **Tab State Persistence**:
+  - Persisted per-status selected job, active job details tab, and `JobView` pane size inside `QueueTab` state (`statusStates`) with optimistic tab updates in `useUpdateTab`.
+
+#### Changed
+- **Same-Origin Web API**:
+  - Updated the web client to target `window.location.origin` directly, removing hardcoded CORS origin lists and `BullastratorRuntimeConfig`.
+- **Tab & Query Performance**:
+  - Updated `TabContainer` to render only the active tab and gated folder, job detail, job log, and job count queries on active-tab visibility for snappier tab switching.
+
+#### Fixed
+- **VPN Restriction Errors**:
+  - Returned explicit `403` JSON error messages from `vpn_restriction_middleware` when client IPs are outside private/VPN ranges or connection metadata is unavailable.
+- **Default Connection Folders**:
+  - Added migration `m2026_12_12_01_ensure_default_folders.sql` to ensure every Redis connection has its default folder.
+
 ### [0.2.5] - 06-12-2026
 
 #### Added

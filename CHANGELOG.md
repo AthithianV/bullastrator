@@ -1,5 +1,19 @@
 CHANGELOG.md
 
+### [0.2.6] - 14-12-2026
+
+#### Added
+- **Tab State Persistence**:
+  - Persisted per-status selected job, active job details tab, and `JobView` pane size inside `QueueTab` state (`statusStates`) with optimistic tab updates in `useUpdateTab`.
+
+#### Changed
+- **Tab & Query Performance**:
+  - Updated `TabContainer` to render only the active tab and gated folder, job detail, job log, and job count queries on active-tab visibility for snappier tab switching.
+
+#### Fixed
+- **Default Connection Folders**:
+  - Added migration `m2026_12_12_01_ensure_default_folders.sql` to ensure every Redis connection has its default folder.
+
 ### [0.2.5] - 06-12-2026
 
 #### Added

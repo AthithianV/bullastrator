@@ -66,7 +66,6 @@ src/
 - [`crates/docs/web.md`](../crates/docs/web.md) — HTTP endpoints & auth requirements
 - [`crates/docs/user_management.md`](../crates/docs/user_management.md) — RBAC architecture & permission matrix
 - [`docs/INSPIRATION.md`](INSPIRATION.md) — Prior art & architectural references
-- [`docs/start_server.md`](start_server.md) — Local server startup notes
 
 ## Definition of "v1.0"
 
