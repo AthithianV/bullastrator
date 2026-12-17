@@ -33,7 +33,7 @@ Bullastrator brings those workflows into a single desktop application.
 
 - Connect directly to Redis
 - Browse all BullMQ queues from a tree-view sidebar
-- Quickly search queues with `Ctrl + K`
+- Quickly search queues with `Ctrl + P`
 - Organize related queues into folders
 - Open multiple queues simultaneously using tabs
 
