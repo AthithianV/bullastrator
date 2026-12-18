@@ -25,24 +25,24 @@ pub async fn vpn_restriction_middleware(
     State(state): State<AppState>,
     request: Request<Body>,
     next: Next,
-) -> Result<Response, Response> {
+) -> Response {
     if state.settings.vpn_restricted {
         let Some(ConnectInfo(addr)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
             tracing::warn!("blocked request without ConnectInfo while vpn_restricted is enabled");
-            return Err(forbidden_json(
+            return forbidden_json(
                 "Access denied: unable to verify client IP while VPN restriction is enabled.",
-            ));
+            );
         };
 
         if !is_private_or_vpn_ip(addr.ip()) {
             tracing::warn!(remote_ip = %addr.ip(), "blocked request from non-private IP");
-            return Err(forbidden_json(
+            return forbidden_json(
                 "Access denied: Bullastrator is restricted to private/VPN networks.",
-            ));
+            );
         }
     }
 
-    Ok(next.run(request).await)
+    next.run(request).await
 }
 
 pub fn is_private_or_vpn_ip(ip: IpAddr) -> bool {
