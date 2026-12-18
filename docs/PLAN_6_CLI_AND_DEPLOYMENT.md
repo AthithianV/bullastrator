@@ -1,6 +1,6 @@
 # Plan 6: One Binary to Self-Host — The Bullastrator CLI Story
 
-> Status: **🔄 in progress** · Active on `feat/bullastrator-cli` (`crates/bullastrator_cli/`)
+> Status: **✅ done** · Active on `feat/bullastrator-cli` (`crates/bullastrator_cli/`)
 
 Once `bullastrator_web` could embed the SvelteKit frontend directly inside
 Axum, deploying Bullastrator on a team VM suddenly didn't need Docker Compose,

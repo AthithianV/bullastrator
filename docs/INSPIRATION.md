@@ -1,4 +1,4 @@
-# Inspiration and prior art
+# Inspiration
 
 Projects worth studying before and while building `bullastrator`. For each: what
 to learn from it, and where we want to differ.

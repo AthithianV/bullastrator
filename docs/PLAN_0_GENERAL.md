@@ -54,7 +54,7 @@ src/
 | 3 | `PLAN_3_DESKTOP_SHELL.md` | Direct Tauri IPC vs localhost HTTP, passwordless desktop user, and OS chrome | ✅ done |
 | 4 | `PLAN_4_WEB_AND_RBAC.md` | Evolving RBAC to 2 workspace roles, first-user admin, and embedding the SPA in Axum | ✅ done |
 | 5 | `PLAN_5_FRONTEND_UI.md` | One Svelte 5 bundle across Desktop and Web, virtualized queues, and viewer mode | ✅ done |
-| 6 | `PLAN_6_CLI_AND_DEPLOYMENT.md` | Single-binary CLI, replacing our custom parser with `clap`, and Minisign updates | 🔄 in progress |
+| 6 | `PLAN_6_CLI_AND_DEPLOYMENT.md` | Single-binary CLI, replacing our custom parser with `clap`, and Minisign updates | ✅ done |
 | 7 | `PLAN_7_GRANULAR_QUEUE_RBAC.md` | Bringing RBAC down to individual queues without folder-ACL ambiguity | 📅 planned |
 | 8 | `PLAN_8_WORKER_ORCHESTRATION.md` | Live worker discovery, lifecycle controls, and BullMQ Flows without Node.js | 📅 planned |
 | 9 | `PLAN_9_TESTING_AND_RELEASE.md` | Testing against real SQLite & Redis, strict Clippy lints, and v1.0 release checks | 📅 planned |
