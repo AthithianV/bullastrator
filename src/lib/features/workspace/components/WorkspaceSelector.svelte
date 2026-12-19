@@ -28,12 +28,7 @@
     let editVersion = $state(0);
 
     $effect(() => {
-        if (
-            defaultWorkspace.data &&
-            (!selectedId || !allWorkspaces.some((ws) => ws.id === selectedId))
-        ) {
-            selectedId = defaultWorkspace.data.id.toString();
-        }
+        selectedId = defaultWorkspace.data?.id.toString() ?? "";
     });
 
     const allWorkspaces = $derived(workspaces.data ?? []);

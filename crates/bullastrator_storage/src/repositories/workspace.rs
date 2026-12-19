@@ -347,13 +347,64 @@ impl WorkspaceRepository {
     }
 
     pub async fn delete(&self, id: &str) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+
+        let affected_users: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, role FROM users WHERE active_workspace_id = ?",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+
         let result = sqlx::query("DELETE FROM workspaces WHERE id = ?")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
         if result.rows_affected() == 0 {
             bail!("Workspace ID {id} not found")
         }
+
+        for (user_id, role) in affected_users {
+            let next_workspace_id: Option<String> = if role == "GLOBAL_ADMIN" {
+                sqlx::query_scalar(
+                    "SELECT id FROM workspaces ORDER BY last_accessed_at DESC, rowid ASC LIMIT 1",
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+            } else {
+                sqlx::query_scalar(
+                    r#"
+                    SELECT w.id
+                    FROM workspaces w
+                    INNER JOIN workspace_members wm
+                        ON wm.workspace_id = w.id
+                    WHERE wm.user_id = ?
+                    ORDER BY w.last_accessed_at DESC, w.rowid ASC
+                    LIMIT 1
+                    "#,
+                )
+                .bind(&user_id)
+                .fetch_optional(&mut *tx)
+                .await?
+            };
+
+            if let Some(next_id) = next_workspace_id {
+                sqlx::query(
+                    r#"
+                    UPDATE users
+                    SET active_workspace_id = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    "#,
+                )
+                .bind(next_id)
+                .bind(&user_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+
+        tx.commit().await?;
         Ok(result.rows_affected())
     }
 

@@ -227,3 +227,83 @@ async fn workspace_admin_manages_workspace_and_members_while_member_cannot() {
     let deleted = ctx.workspaces.delete(&ws.id, &ws_admin.id).await.unwrap();
     assert_eq!(deleted, 1);
 }
+
+#[tokio::test]
+async fn deleting_active_workspace_switches_user_to_another_accessible_workspace() {
+    let ctx = setup().await;
+
+    let admin = ctx
+        .users
+        .register("Global Admin", "switch-admin@example.com", "hash")
+        .await
+        .unwrap();
+    let member = ctx
+        .users
+        .register("Member", "switch-member@example.com", "hash")
+        .await
+        .unwrap();
+
+    let ws1 = ctx
+        .workspaces
+        .create(
+            &admin.id,
+            CreateWorkspace {
+                name: "Workspace One".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+    let ws2 = ctx
+        .workspaces
+        .create(
+            &admin.id,
+            CreateWorkspace {
+                name: "Workspace Two".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    ctx.workspaces
+        .add_member(
+            &ws1.id,
+            &admin.id,
+            CreateWorkspaceMember {
+                user_id: member.id.clone(),
+                workspace_id: ws1.id.clone(),
+                role: WorkspaceRole::MEMBER,
+            },
+        )
+        .await
+        .unwrap();
+    ctx.workspaces
+        .add_member(
+            &ws2.id,
+            &admin.id,
+            CreateWorkspaceMember {
+                user_id: member.id.clone(),
+                workspace_id: ws2.id.clone(),
+                role: WorkspaceRole::MEMBER,
+            },
+        )
+        .await
+        .unwrap();
+
+    ctx.workspaces.select(&ws1.id, &admin.id).await.unwrap();
+    ctx.workspaces.select(&ws1.id, &member.id).await.unwrap();
+
+    ctx.workspaces.delete(&ws1.id, &admin.id).await.unwrap();
+
+    let admin_active = ctx.workspaces.active_optional(&admin.id).await.unwrap();
+    let member_active = ctx.workspaces.active_optional(&member.id).await.unwrap();
+    assert_eq!(admin_active.as_ref().map(|w| w.id.as_str()), Some(ws2.id.as_str()));
+    assert_eq!(member_active.as_ref().map(|w| w.id.as_str()), Some(ws2.id.as_str()));
+
+    ctx.workspaces.delete(&ws2.id, &admin.id).await.unwrap();
+    assert!(ctx.workspaces.active_optional(&admin.id).await.unwrap().is_none());
+    assert!(ctx.workspaces.active_optional(&member.id).await.unwrap().is_none());
+}
