@@ -8,7 +8,7 @@
         lineNumbers,
         highlightActiveLineGutter,
     } from "@codemirror/view";
-    import { EditorState, Compartment } from "@codemirror/state";
+    import { EditorState, Compartment, Annotation } from "@codemirror/state";
     import { json, jsonParseLinter } from "@codemirror/lang-json";
     import {
         defaultKeymap,
@@ -65,11 +65,47 @@
     let view: EditorView | undefined = $state();
     let copied = $state(false);
 
+    const LARGE_DOC_THRESHOLD = 200_000;
+    const externalSyncAnnotation = Annotation.define<boolean>();
+
     // Compartments allow us to dynamically reconfigure parts of the editor
     // without destroying the whole state.
     const readOnlyCompartment = new Compartment();
+    const editableFeaturesCompartment = new Compartment();
+    const largeDocCompartment = new Compartment();
     const themeCompartment = new Compartment();
     const languageCompartment = new Compartment();
+
+    let lastSyncedValue = value;
+    let lastIsLargeDoc = false;
+
+    function isLargeDoc(doc: string) {
+        return readOnly && doc.length > LARGE_DOC_THRESHOLD;
+    }
+
+    function getEditableExtensions(isReadOnly: boolean) {
+        if (isReadOnly) return [];
+        return [
+            lintGutter(),
+            highlightActiveLineGutter(),
+            history(),
+            bracketMatching(),
+            closeBrackets(),
+            linter(jsonParseLinter()),
+            keymap.of([
+                ...closeBracketsKeymap,
+                ...historyKeymap,
+            ]),
+        ];
+    }
+
+    function getLargeDocExtensions(large: boolean) {
+        return large ? [] : [EditorView.lineWrapping, foldGutter()];
+    }
+
+    function getLanguageExtension(large: boolean) {
+        return large ? [] : json();
+    }
 
     const transparentTheme = EditorView.theme({
         "&": {
@@ -129,38 +165,27 @@
     });
 
     onMount(() => {
+        lastSyncedValue = value;
+        lastIsLargeDoc = isLargeDoc(value);
+
         const startState = EditorState.create({
             doc: value,
             extensions: [
                 // 1. Basic Essentials (Stripped down version of basicSetup)
                 lineNumbers(),
-                lintGutter(),
-                highlightActiveLineGutter(), // Optional: keep gutter highlight but not line highlight
-                history(),
-                bracketMatching(), // Disabled to match your Monaco config? Uncomment if needed.
-
-                closeBrackets(),
-                foldGutter(),
-
-                linter(jsonParseLinter()),
-
                 EditorState.tabSize.of(4), // Visual width of a tab
                 indentUnit.of("    "),
 
                 // 2. Keymaps
-                keymap.of([
-                    ...closeBracketsKeymap,
-                    ...defaultKeymap,
-                    ...historyKeymap,
-                    ...foldKeymap,
-                ]),
+                keymap.of([...defaultKeymap, ...foldKeymap]),
 
                 // 3. Logic & Behavior
-                EditorView.lineWrapping,
                 syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
 
                 // 4. Compartments (Dynamic Settings)
-                languageCompartment.of(json()),
+                editableFeaturesCompartment.of(getEditableExtensions(readOnly)),
+                largeDocCompartment.of(getLargeDocExtensions(lastIsLargeDoc)),
+                languageCompartment.of(getLanguageExtension(lastIsLargeDoc)),
                 readOnlyCompartment.of(EditorState.readOnly.of(readOnly)),
 
                 // 5. Theme Configuration
@@ -169,13 +194,21 @@
                 themeCompartment.of(getThemeExtension(theme)),
                 transparentTheme,
 
-                // 6. Event Listener (Two-way binding)
+                // 6. Event Listener (Two-way binding, editable mode only)
                 EditorView.updateListener.of((update) => {
-                    if (update.docChanged) {
-                        const newVal = update.state.doc.toString();
-                        value = newVal;
-                        onChange?.(newVal);
+                    if (
+                        readOnly ||
+                        !update.docChanged ||
+                        update.transactions.some((tr) =>
+                            tr.annotation(externalSyncAnnotation),
+                        )
+                    ) {
+                        return;
                     }
+                    const newVal = update.state.doc.toString();
+                    lastSyncedValue = newVal;
+                    value = newVal;
+                    onChange?.(newVal);
                 }),
             ],
         });
@@ -196,24 +229,51 @@
         return themeName.includes("dark") ? oneDark : [];
     }
 
-    // Effect: Handle external Value changes
+    // Effect: Handle external Value changes without allocating doc.toString()
     $effect(() => {
-        if (view && value !== view.state.doc.toString()) {
-            view.dispatch({
-                changes: { from: 0, to: view.state.doc.length, insert: value },
-            });
-        }
+        if (!view || value === lastSyncedValue) return;
+        const nextLargeDoc = isLargeDoc(value);
+        const effects =
+            nextLargeDoc !== lastIsLargeDoc
+                ? [
+                      largeDocCompartment.reconfigure(
+                          getLargeDocExtensions(nextLargeDoc),
+                      ),
+                      languageCompartment.reconfigure(
+                          getLanguageExtension(nextLargeDoc),
+                      ),
+                  ]
+                : [];
+        lastSyncedValue = value;
+        lastIsLargeDoc = nextLargeDoc;
+        view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: value },
+            effects,
+            annotations: externalSyncAnnotation.of(true),
+        });
     });
 
     // Effect: Handle ReadOnly changes
     $effect(() => {
-        if (view) {
-            view.dispatch({
-                effects: readOnlyCompartment.reconfigure(
+        if (!view) return;
+        const nextLargeDoc = isLargeDoc(value);
+        lastIsLargeDoc = nextLargeDoc;
+        view.dispatch({
+            effects: [
+                readOnlyCompartment.reconfigure(
                     EditorState.readOnly.of(readOnly),
                 ),
-            });
-        }
+                editableFeaturesCompartment.reconfigure(
+                    getEditableExtensions(readOnly),
+                ),
+                largeDocCompartment.reconfigure(
+                    getLargeDocExtensions(nextLargeDoc),
+                ),
+                languageCompartment.reconfigure(
+                    getLanguageExtension(nextLargeDoc),
+                ),
+            ],
+        });
     });
 
     // Effect: Handle Theme changes
@@ -263,7 +323,7 @@
                 size="icon"
                 variant="ghost"
                 onclick={() => view && unfoldAll(view)}
-                title="Collapse All"
+                title="Expand All"
             >
                 <ChevronsUpDown size={14} />
             </Button>

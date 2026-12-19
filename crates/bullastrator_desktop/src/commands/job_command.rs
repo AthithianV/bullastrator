@@ -70,10 +70,18 @@ pub async fn get_jobs_data(
     status: JobStatus,
     start: Option<i32>,
     end: Option<i32>,
+    include_failed_reason: Option<bool>,
 ) -> Result<Vec<Value>, String> {
     let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
     service
-        .get_job_data(queue_name, job_ids, status, start, end)
+        .get_job_data(
+            queue_name,
+            job_ids,
+            status,
+            start,
+            end,
+            include_failed_reason.unwrap_or(false),
+        )
         .await
         .map_err(|error| error.to_string())
 }

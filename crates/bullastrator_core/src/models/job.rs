@@ -86,6 +86,8 @@ pub struct JobDetails {
 pub struct JobDataResponse {
     pub count: usize,
     pub jobs: Vec<String>,
+    #[serde(default)]
+    pub failed_reasons: Vec<Option<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

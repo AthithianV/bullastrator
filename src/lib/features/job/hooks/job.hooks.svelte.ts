@@ -80,16 +80,20 @@ export const useGetJobById = () => {
   });
 };
 
-export const useGetJobData = () => {
+export const EXPORT_JOB_DATA_PAGE_SIZE = 100;
+
+export const useGetJobData = (
+  isEnabled: () => boolean = () => false,
+  includeFailedReason: () => boolean = () => false,
+) => {
   const queueState = useQueueState();
 
-  return createQuery(() => {
-    const payload = {
-      queueName: queueState.queueName,
-      connectionId: queueState.connectionId,
-      jobIds: queueState.active.selectedJobIds,
-      status: queueState.currentStatus,
-    };
+  return createInfiniteQuery<unknown[], Error>(() => {
+    const selectedJobIds = [...queueState.active.selectedJobIds];
+    const isSelectionMode = selectedJobIds.length > 0;
+    const selectionKey = isSelectionMode ? [...selectedJobIds].sort().join(",") : "ALL";
+    const totalCount = queueState.jobCounts[queueState.currentStatus] ?? 0;
+    const withFailedReason = includeFailedReason();
 
     return {
       queryKey: [
@@ -99,9 +103,31 @@ export const useGetJobData = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        selectionKey,
+        withFailedReason,
       ],
-      queryFn: () =>
-        invokeWrapper<JobDetails>(
+      initialPageParam: 0,
+      queryFn: ({ pageParam }) => {
+        const start = Number(pageParam) || 0;
+        const payload = isSelectionMode
+          ? {
+              queueName: queueState.queueName,
+              connectionId: queueState.connectionId,
+              jobIds: selectedJobIds,
+              status: queueState.currentStatus,
+              includeFailedReason: withFailedReason,
+            }
+          : {
+              queueName: queueState.queueName,
+              connectionId: queueState.connectionId,
+              jobIds: [],
+              status: queueState.currentStatus,
+              start,
+              end: start + EXPORT_JOB_DATA_PAGE_SIZE - 1,
+              includeFailedReason: withFailedReason,
+            };
+
+        return invokeWrapper<unknown[]>(
           "get_jobs_data",
           { ...payload },
           {
@@ -109,9 +135,18 @@ export const useGetJobData = () => {
             errorMessage: "Failed to fetch job data",
             shouldLogResult: false,
           },
-        ),
+        );
+      },
+      getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+        if (isSelectionMode || lastPage.length === 0) return undefined;
+        const nextStart = (Number(lastPageParam) || 0) + EXPORT_JOB_DATA_PAGE_SIZE;
+        if (totalCount > 0) {
+          return nextStart < totalCount ? nextStart : undefined;
+        }
+        return lastPage.length >= EXPORT_JOB_DATA_PAGE_SIZE ? nextStart : undefined;
+      },
       retry: false,
-      enabled: false,
+      enabled: isEnabled() && !!queueState.queueName && !!queueState.connectionId,
     };
   });
 };

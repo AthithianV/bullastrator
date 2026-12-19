@@ -223,6 +223,7 @@ impl JobService {
         status: JobStatus,
         start_opt: Option<i32>,
         end_opt: Option<i32>,
+        include_failed_reason: bool,
     ) -> Result<Vec<serde_json::Value>> {
         let mut redis_conn = self
             .connection_pool
@@ -255,6 +256,8 @@ impl JobService {
             .await
             .context("Failed to load script")?;
 
+        let include_failed_reason_arg = if include_failed_reason { "1" } else { "0" };
+
         let mut all_jobs: Vec<serde_json::Value> = Vec::new();
 
         // ============================================================
@@ -272,6 +275,7 @@ impl JobService {
                 invocation.arg(start);
                 invocation.arg(end);
                 invocation.arg(&job_key_prefix);
+                invocation.arg(include_failed_reason_arg);
 
                 for id in chunk {
                     invocation.arg(id);
@@ -285,11 +289,7 @@ impl JobService {
                 let response: JobDataResponse = serde_json::from_str(&json)
                     .context("Invalid JSON returned from Redis script")?;
 
-                for raw_job in response.jobs {
-                    let job: Value = serde_json::from_str(&raw_job).context("Invalid job JSON")?;
-
-                    all_jobs.push(job);
-                }
+                all_jobs.extend(merge_job_data_response(response, include_failed_reason)?);
             }
         }
         // ============================================================
@@ -310,6 +310,7 @@ impl JobService {
                 invocation.arg(current_start);
                 invocation.arg(current_end);
                 invocation.arg(&job_key_prefix);
+                invocation.arg(include_failed_reason_arg);
 
                 let json: String = invocation
                     .invoke_async(&mut *redis_conn)
@@ -319,11 +320,7 @@ impl JobService {
                 let response: JobDataResponse = serde_json::from_str(&json)
                     .context("Invalid JSON returned from Redis script")?;
 
-                for raw_job in response.jobs {
-                    let job: Value = serde_json::from_str(&raw_job).context("Invalid job JSON")?;
-
-                    all_jobs.push(job);
-                }
+                all_jobs.extend(merge_job_data_response(response, include_failed_reason)?);
 
                 current_start = current_end + 1;
             }
@@ -952,5 +949,83 @@ impl JobService {
             total_deleted,
             state.redis_key_suffix()
         ))
+    }
+}
+
+fn merge_job_data_response(
+    response: JobDataResponse,
+    include_failed_reason: bool,
+) -> Result<Vec<Value>> {
+    let mut merged = Vec::with_capacity(response.jobs.len());
+    let mut reasons = response.failed_reasons.into_iter();
+
+    for raw_job in response.jobs {
+        let job: Value = serde_json::from_str(&raw_job).context("Invalid job JSON")?;
+        if include_failed_reason {
+            let reason = reasons.next().flatten();
+            let reason_value = reason.map(Value::String).unwrap_or(Value::Null);
+            let job = match job {
+                Value::Object(mut map) => {
+                    map.insert("failedReason".to_string(), reason_value);
+                    Value::Object(map)
+                }
+                other => serde_json::json!({
+                    "data": other,
+                    "failedReason": reason_value,
+                }),
+            };
+            merged.push(job);
+        } else {
+            merged.push(job);
+        }
+    }
+
+    Ok(merged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_job_data_without_failed_reason_returns_raw_data() {
+        let response = JobDataResponse {
+            count: 2,
+            jobs: vec![r#"{"id":1}"#.to_string(), r#"[1,2]"#.to_string()],
+            failed_reasons: vec![Some("boom".to_string()), None],
+        };
+
+        let merged = merge_job_data_response(response, false).unwrap();
+        assert_eq!(
+            merged,
+            vec![serde_json::json!({"id": 1}), serde_json::json!([1, 2])]
+        );
+    }
+
+    #[test]
+    fn merge_job_data_attaches_failed_reason_to_objects_and_wraps_non_objects() {
+        let response = JobDataResponse {
+            count: 3,
+            jobs: vec![
+                r#"{"id":1}"#.to_string(),
+                r#"{"id":2}"#.to_string(),
+                r#"["a"]"#.to_string(),
+            ],
+            failed_reasons: vec![
+                Some("timeout".to_string()),
+                None,
+                Some("bad input".to_string()),
+            ],
+        };
+
+        let merged = merge_job_data_response(response, true).unwrap();
+        assert_eq!(
+            merged,
+            vec![
+                serde_json::json!({"id": 1, "failedReason": "timeout"}),
+                serde_json::json!({"id": 2, "failedReason": null}),
+                serde_json::json!({"data": ["a"], "failedReason": "bad input"}),
+            ]
+        );
     }
 }

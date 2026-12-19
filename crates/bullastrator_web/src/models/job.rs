@@ -38,6 +38,8 @@ pub(crate) struct JobDataRequest {
     pub status: JobStatus,
     pub start: Option<i32>,
     pub end: Option<i32>,
+    #[serde(default)]
+    pub include_failed_reason: bool,
 }
 
 #[derive(Deserialize)]

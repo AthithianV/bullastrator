@@ -111,8 +111,15 @@ pub(crate) async fn job_data(
     )
     .await?;
     Ok(Json(
-        s.get_job_data(queue, r.job_ids, r.status, r.start, r.end)
-            .await?,
+        s.get_job_data(
+            queue,
+            r.job_ids,
+            r.status,
+            r.start,
+            r.end,
+            r.include_failed_reason,
+        )
+        .await?,
     ))
 }
 
