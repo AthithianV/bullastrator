@@ -2,8 +2,9 @@ use crate::models::user::AuthenticatedUser;
 use crate::{
     controller::ApiResult,
     models::job::{
-        DeleteJobsRequest, DeleteStateRequest, JobCountsRequest, JobDataRequest, JobIdsRequest,
-        JobSearchRequest, JobStatusQuery, RetryAllRequest, RetryJobsRequest, UpdateJobRequest,
+        DeleteFilteredRequest, DeleteJobsRequest, DeleteStateRequest, JobCountsRequest,
+        JobDataRequest, JobIdsRequest, JobSearchRequest, JobStatusQuery, PromoteFilteredRequest,
+        RetryAllRequest, RetryFilteredRequest, RetryJobsRequest, UpdateJobRequest,
     },
 };
 use axum::{
@@ -177,7 +178,7 @@ pub(crate) async fn retry_jobs(
     )
     .await?;
     Ok(Json(
-        s.retry_failed_jobs_service(queue, r.job_ids, r.strategy, &r.status)
+        s.retry_failed_jobs_service(queue, r.job_ids, &r.status)
             .await?,
     ))
 }
@@ -234,7 +235,65 @@ pub(crate) async fn retry_all(
     )
     .await?;
     Ok(Json(
-        s.retry_all_failed_jobs_service(queue, r.strategy, &r.status)
+        s.retry_all_failed_jobs_service(queue, &r.status).await?,
+    ))
+}
+
+pub(crate) async fn retry_filtered(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+    Json(r): Json<RetryFilteredRequest>,
+) -> ApiResult<Json<String>> {
+    let redis_connection = state.get_redis_connection(&connection_id).await?;
+    let s = JobService::for_user(
+        &redis_connection,
+        &state.connections,
+        &user.id,
+        ConnectionRole::EDITOR,
+    )
+    .await?;
+    Ok(Json(
+        s.retry_filtered_jobs_service(queue, r.filters, &r.status)
+            .await?,
+    ))
+}
+
+pub(crate) async fn promote_filtered(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+    Json(r): Json<PromoteFilteredRequest>,
+) -> ApiResult<Json<String>> {
+    let redis_connection = state.get_redis_connection(&connection_id).await?;
+    let s = JobService::for_user(
+        &redis_connection,
+        &state.connections,
+        &user.id,
+        ConnectionRole::EDITOR,
+    )
+    .await?;
+    Ok(Json(
+        s.promote_filtered_jobs_service(queue, r.filters).await?,
+    ))
+}
+
+pub(crate) async fn delete_filtered(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+    Json(r): Json<DeleteFilteredRequest>,
+) -> ApiResult<Json<String>> {
+    let redis_connection = state.get_redis_connection(&connection_id).await?;
+    let s = JobService::for_user(
+        &redis_connection,
+        &state.connections,
+        &user.id,
+        ConnectionRole::EDITOR,
+    )
+    .await?;
+    Ok(Json(
+        s.delete_filtered_jobs_service(queue, r.state, r.filters, r.remove_children)
             .await?,
     ))
 }

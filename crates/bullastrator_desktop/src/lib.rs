@@ -166,10 +166,13 @@ pub fn run() {
             update_job_data,
             retry_failed_jobs,
             retry_all_failed_jobs,
+            retry_filtered_jobs,
             promote_jobs,
             promote_all_jobs,
+            promote_filtered_jobs,
             delete_jobs,
             delete_all_jobs,
+            delete_filtered_jobs,
             get_jobs_by_id,
             get_job_logs,
             // Folder Commands

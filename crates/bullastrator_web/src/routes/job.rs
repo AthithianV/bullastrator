@@ -48,11 +48,23 @@ pub fn routes() -> Router<AppState> {
             post(controller::job::retry_all),
         )
         .route(
+            "/connections/{connection_id}/queues/{queue_name}/jobs/retry-filtered",
+            post(controller::job::retry_filtered),
+        )
+        .route(
             "/connections/{connection_id}/queues/{queue_name}/jobs/promote-all",
             post(controller::job::promote_all),
         )
         .route(
+            "/connections/{connection_id}/queues/{queue_name}/jobs/promote-filtered",
+            post(controller::job::promote_filtered),
+        )
+        .route(
             "/connections/{connection_id}/queues/{queue_name}/jobs/delete-state",
             post(controller::job::delete_state),
+        )
+        .route(
+            "/connections/{connection_id}/queues/{queue_name}/jobs/delete-filtered",
+            post(controller::job::delete_filtered),
         )
 }
