@@ -64,6 +64,21 @@
             },
         },
     );
+
+    const jobCount = $derived.by(() => {
+        try {
+            const parsed = JSON.parse($form.data);
+            return Array.isArray(parsed) ? parsed.length : 1;
+        } catch {
+            return null;
+        }
+    });
+
+    const jobCountLabel = $derived(
+        jobCount === null
+            ? "Job"
+            : `${jobCount} ${jobCount === 1 ? "Job" : "Jobs"}`,
+    );
 </script>
 
 <Dialog.Root bind:open={isFormOpen}>
@@ -77,12 +92,17 @@
                         "py-2 px-3! cursor-pointer rounded-sm",
                         "shadow",
                         " hover:bg-card! hover:text-primary",
-                    )}><Plus class="h-4 w-4" /></Dialog.Trigger>
+                    )}
+                >
+                    <Plus class="h-4 w-4" />
+                </Dialog.Trigger>
             {/snippet}
         </TooltipTrigger>
         <TooltipContent>
             New job
-            <kbd class="ml-2 rounded border border-border/50 px-1.5 py-0.5 font-mono text-[10px]">
+            <kbd
+                class="ml-2 rounded border border-border/50 px-1.5 py-0.5 font-mono text-[10px]"
+            >
                 {globalStore.shortcut("N")}
             </kbd>
         </TooltipContent>
@@ -112,9 +132,9 @@
                                             ? ""
                                             : undefined}
                                     >
-                                        <Field.Label for="name"
-                                            >Job Name</Field.Label
-                                        >
+                                        <Field.Label for="name">
+                                            Job Name
+                                        </Field.Label>
                                         <Input
                                             id="name"
                                             bind:value={$form.name}
@@ -123,9 +143,9 @@
                                                 ? "true"
                                                 : undefined}
                                         />
-                                        {#if $errors.name}<Field.Error
-                                                >{$errors.name}</Field.Error
-                                            >{/if}
+                                        {#if $errors.name}<Field.Error>
+                                                {$errors.name}
+                                            </Field.Error>{/if}
                                     </Field.Field>
 
                                     <div class="grid grid-cols-3 gap-4">
@@ -134,19 +154,18 @@
                                                 ? ""
                                                 : undefined}
                                         >
-                                            <Field.Label for="delay"
-                                                >Delay (ms)</Field.Label
-                                            >
+                                            <Field.Label for="delay">
+                                                Delay (ms)
+                                            </Field.Label>
                                             <Input
                                                 id="delay"
                                                 type="number"
                                                 bind:value={$form.opts.delay}
                                                 placeholder="0"
                                             />
-                                            {#if $errors.opts?.delay}<Field.Error
-                                                    >{$errors.opts
-                                                        .delay}</Field.Error
-                                                >{/if}
+                                            {#if $errors.opts?.delay}<Field.Error>
+                                                    {$errors.opts.delay}
+                                                </Field.Error>{/if}
                                         </Field.Field>
 
                                         <Field.Field
@@ -154,19 +173,18 @@
                                                 ? ""
                                                 : undefined}
                                         >
-                                            <Field.Label for="attempts"
-                                                >Attempts</Field.Label
-                                            >
+                                            <Field.Label for="attempts">
+                                                Attempts
+                                            </Field.Label>
                                             <Input
                                                 id="attempts"
                                                 type="number"
                                                 bind:value={$form.opts.attempts}
                                                 min="1"
                                             />
-                                            {#if $errors.opts?.attempts}<Field.Error
-                                                    >{$errors.opts
-                                                        .attempts}</Field.Error
-                                                >{/if}
+                                            {#if $errors.opts?.attempts}<Field.Error>
+                                                    {$errors.opts.attempts}
+                                                </Field.Error>{/if}
                                         </Field.Field>
 
                                         <Field.Field
@@ -174,9 +192,9 @@
                                                 ? ""
                                                 : undefined}
                                         >
-                                            <Field.Label for="priority"
-                                                >Priority</Field.Label
-                                            >
+                                            <Field.Label for="priority">
+                                                Priority
+                                            </Field.Label>
                                             <Input
                                                 id="priority"
                                                 type="number"
@@ -227,8 +245,8 @@
                                 >
                                     {$submitting ||
                                     queueState.actionInProgress === "ADD"
-                                        ? "Adding..."
-                                        : "Add Job"}
+                                        ? `Adding ${jobCountLabel}...`
+                                        : `Add ${jobCountLabel}`}
                                     <SubmitShortcut />
                                 </Button>
                             </div>
