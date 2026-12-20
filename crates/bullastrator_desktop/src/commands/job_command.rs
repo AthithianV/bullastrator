@@ -22,6 +22,7 @@ async fn user_id(state: &AppState) -> Result<String, String> {
 async fn service(
     state: &AppState,
     connection_id: &str,
+    queue_name: &str,
     role: ConnectionRole,
 ) -> Result<JobService, String> {
     let user = state
@@ -33,7 +34,7 @@ async fn service(
         .get_redis_connection(connection_id)
         .await
         .map_err(|error| error.to_string())?;
-    JobService::for_user(&redis, &state.connections, &user.id, role)
+    JobService::for_queue_user(&redis, &state.connections, queue_name, &user.id, role)
         .await
         .map_err(|error| error.to_string())
 }
@@ -48,7 +49,7 @@ pub async fn get_jobs_in_queue(
     cursor: usize,
     limit: usize,
 ) -> Result<JobSearchResult, String> {
-    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::VIEWER).await?;
     service
         .get_jobs_in_queue_service(queue_name, status, filters, cursor, limit)
         .await
@@ -63,7 +64,7 @@ pub async fn get_jobs_by_id(
     job_id: String,
     status: JobStatus,
 ) -> Result<Option<JobDetails>, String> {
-    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::VIEWER).await?;
     service
         .get_jobs_by_id_service(queue_name, job_id, status)
         .await
@@ -81,7 +82,7 @@ pub async fn get_jobs_data(
     end: Option<i32>,
     include_failed_reason: Option<bool>,
 ) -> Result<Vec<Value>, String> {
-    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::VIEWER).await?;
     service
         .get_job_data(
             queue_name,
@@ -102,7 +103,7 @@ pub async fn get_job_logs(
     queue_name: String,
     job_id: String,
 ) -> Result<Vec<String>, String> {
-    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::VIEWER).await?;
     service
         .get_job_logs_service(queue_name, job_id)
         .await
@@ -115,7 +116,7 @@ pub async fn get_job_count_in_queue(
     connection_id: String,
     queue_name: String,
 ) -> Result<Vec<QueueJobCounts>, String> {
-    let service = service(&state, &connection_id, ConnectionRole::VIEWER).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::VIEWER).await?;
     let counts = service
         .get_job_count_in_queue_service(vec![&queue_name])
         .await
@@ -131,7 +132,7 @@ pub async fn add_job_to_queue(
     jobs: Vec<AddJobModel>,
 ) -> Result<Vec<String>, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let ids = service
         .add_job_to_queue_service(queue_name.clone(), jobs)
         .await
@@ -168,7 +169,7 @@ pub async fn update_job_data(
     job_data: Value,
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .update_job_data_service(queue_name.clone(), job_id.clone(), job_data)
         .await
@@ -202,7 +203,7 @@ pub async fn retry_failed_jobs(
     retry_job_status: RetryJobStatus,
 ) -> Result<Vec<String>, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let results = service
         .retry_failed_jobs_service(queue_name.clone(), job_ids.clone(), &retry_job_status)
         .await
@@ -246,7 +247,7 @@ pub async fn retry_all_failed_jobs(
     retry_job_status: RetryJobStatus,
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .retry_all_failed_jobs_service(queue_name.clone(), &retry_job_status)
         .await
@@ -287,7 +288,7 @@ pub async fn retry_filtered_jobs(
     retry_job_status: RetryJobStatus,
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .retry_filtered_jobs_service(queue_name.clone(), filters.clone(), &retry_job_status)
         .await
@@ -323,7 +324,7 @@ pub async fn promote_filtered_jobs(
     filters: Vec<JobFilterType>,
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .promote_filtered_jobs_service(queue_name.clone(), filters.clone())
         .await
@@ -359,7 +360,7 @@ pub async fn delete_filtered_jobs(
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
     let status_label = status.redis_key_suffix().to_string();
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .delete_filtered_jobs_service(queue_name.clone(), status, filters.clone(), remove_children)
         .await
@@ -396,7 +397,7 @@ pub async fn promote_jobs(
     job_ids: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let results = service
         .promote_jobs_service(queue_name.clone(), job_ids.clone())
         .await
@@ -433,7 +434,7 @@ pub async fn promote_all_jobs(
     connection_id: String,
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .promote_all_jobs_service(queue_name.clone())
         .await
@@ -466,7 +467,7 @@ pub async fn delete_jobs(
     job_ids: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let user_id = user_id(&state).await?;
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let results = service
         .delete_jobs_service(queue_name.clone(), job_ids.clone(), false)
         .await
@@ -505,7 +506,7 @@ pub async fn delete_all_jobs(
 ) -> Result<String, String> {
     let user_id = user_id(&state).await?;
     let status_label = status.redis_key_suffix().to_string();
-    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    let service = service(&state, &connection_id, &queue_name, ConnectionRole::EDITOR).await?;
     let result = service
         .delete_all_jobs_in_state_service(queue_name.clone(), status, false)
         .await
