@@ -282,12 +282,6 @@ pub enum KeepJobs {
     },
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub enum RetryStrategy {
-    ToBack,
-    ToFront,
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum RetryJobStatus {
