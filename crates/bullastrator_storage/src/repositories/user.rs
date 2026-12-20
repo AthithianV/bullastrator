@@ -98,6 +98,22 @@ impl UserRepository {
         .await?)
     }
 
+    pub async fn find_by_id(&self, id: &str) -> Result<Option<User>> {
+        Ok(sqlx::query_as::<_, User>(
+            r#"
+                    SELECT
+                        id, name, email, role, password_hash, image, created_at, updated_at
+                    FROM
+                        users
+                    WHERE
+                        id = ?
+                "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub async fn list_all(&self) -> Result<Vec<User>> {
         Ok(sqlx::query_as::<_, User>(
             r#"
