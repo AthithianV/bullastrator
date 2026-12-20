@@ -1,3 +1,4 @@
+import { AUDIT_ROUTES } from "./audit";
 import { JOB_ROUTES } from "./jobs";
 import { QUEUE_ROUTES } from "./queues";
 import { TAB_ROUTES } from "./tabs";
@@ -33,6 +34,7 @@ export const id = (value: unknown, name: string): string => {
 
 /** Maps the existing desktop command names to the web API. */
 export const webCommandMap: Record<string, WebCommand> = {
+  ...AUDIT_ROUTES,
   ...JOB_ROUTES,
   ...WORKSPACE_ROUTES,
   ...QUEUE_ROUTES,

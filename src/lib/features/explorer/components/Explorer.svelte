@@ -6,6 +6,7 @@
         Folder,
         FolderPen,
         FolderPlus,
+        History,
         Plus,
         RefreshCcw,
         SquarePen,
@@ -31,11 +32,13 @@
     import TooltipContent from "shared/components/ui/tooltip/tooltip-content.svelte";
     import { useGetSession } from "$lib/features/user/hooks/user.hooks";
     import { useGetActiveWorkspace } from "workspace/hooks/workspace.hooks";
+    import { useCreateTab } from "tabs/hooks/tab.hooks";
     import { runtime } from "shared/runtime";
 
     const query = useGetAllQueues();
     const session = useGetSession();
     const activeWorkspace = useGetActiveWorkspace();
+    const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: syncQueues } = useSyncAllQueues();
     const { mutateAsync: deleteConnection } = useDeleteConnection();
     const { mutateAsync: deleteFolder } = useDeleteFolder();
@@ -113,6 +116,16 @@
         if (!selectedFolderId) return;
         explorerStore.createFolderForConnectionId = null;
         explorerStore.renameFolderId = selectedFolderId;
+    }
+
+    async function handleOpenAuditLog() {
+        const wsId = activeWorkspace.data?.id ?? "default";
+        await createTab({
+            id: `audit-log-${wsId}`,
+            title: "Audit Log",
+            connectionId: null,
+            params: { type: "AUDIT" },
+        });
     }
 </script>
 
@@ -306,6 +319,23 @@
                         <TooltipContent>Delete Folder</TooltipContent>
                     </Tooltip>
                 {/if}
+
+                <Tooltip>
+                    <TooltipTrigger>
+                        {#snippet child({ props })}
+                            <button
+                                {...props}
+                                type="button"
+                                aria-label="Audit Log"
+                                class={headerActionClass}
+                                onclick={() => void handleOpenAuditLog()}
+                            >
+                                <History class="h-3.5 w-3.5" strokeWidth={2.5} />
+                            </button>
+                        {/snippet}
+                    </TooltipTrigger>
+                    <TooltipContent>Audit Log</TooltipContent>
+                </Tooltip>
 
                 <Tooltip>
                     <TooltipTrigger>
