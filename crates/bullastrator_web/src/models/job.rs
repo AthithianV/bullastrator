@@ -1,4 +1,4 @@
-use bullastrator_core::models::job::{JobFilterType, JobStatus, RetryJobStatus, RetryStrategy};
+use bullastrator_core::models::job::{JobFilterType, JobStatus, RetryJobStatus};
 
 use serde::{Deserialize, Deserializer};
 
@@ -59,7 +59,6 @@ pub(crate) struct JobCountsRequest {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RetryJobsRequest {
     pub job_ids: Vec<String>,
-    pub strategy: RetryStrategy,
     pub status: RetryJobStatus,
 }
 
@@ -79,7 +78,6 @@ pub(crate) struct DeleteJobsRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RetryAllRequest {
-    pub strategy: RetryStrategy,
     pub status: RetryJobStatus,
 }
 
@@ -87,5 +85,26 @@ pub(crate) struct RetryAllRequest {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeleteStateRequest {
     pub state: JobStatus,
+    pub remove_children: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RetryFilteredRequest {
+    pub filters: Vec<JobFilterType>,
+    pub status: RetryJobStatus,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PromoteFilteredRequest {
+    pub filters: Vec<JobFilterType>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeleteFilteredRequest {
+    pub state: JobStatus,
+    pub filters: Vec<JobFilterType>,
     pub remove_children: bool,
 }
