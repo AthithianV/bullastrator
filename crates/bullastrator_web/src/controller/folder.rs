@@ -4,7 +4,7 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use bullastrator_core::state::AppState;
+use bullastrator_core::{services::audit_log::AuditEvent, state::AppState};
 use bullastrator_storage::models::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 use serde::Deserialize;
 
@@ -25,7 +25,25 @@ pub(crate) async fn create(
     Extension(user): Extension<AuthenticatedUser>,
     Json(request): Json<CreateFolder>,
 ) -> ApiResult<Json<Folder>> {
-    Ok(Json(state.folders.create(&user.id, request).await?))
+    let folder = state.folders.create(&user.id, request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&folder.connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.create",
+            resource_type: "folder",
+            resource_id: Some(&folder.id),
+            summary: format!("Created folder {}", folder.title),
+            metadata: Some(serde_json::json!({ "folderName": folder.title })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(folder))
 }
 
 pub(crate) async fn list(
@@ -50,9 +68,25 @@ pub(crate) async fn update(
     Path(folder_id): Path<String>,
     Json(request): Json<UpdateFolder>,
 ) -> ApiResult<Json<Folder>> {
-    Ok(Json(
-        state.folders.update(&folder_id, &user.id, request).await?,
-    ))
+    let folder = state.folders.update(&folder_id, &user.id, request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&folder.connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.update",
+            resource_type: "folder",
+            resource_id: Some(&folder.id),
+            summary: format!("Renamed folder to {}", folder.title),
+            metadata: Some(serde_json::json!({ "folderName": folder.title })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(folder))
 }
 
 pub(crate) async fn delete(
@@ -60,7 +94,30 @@ pub(crate) async fn delete(
     Extension(user): Extension<AuthenticatedUser>,
     Path(folder_id): Path<String>,
 ) -> ApiResult<Json<u64>> {
-    Ok(Json(state.folders.delete(&folder_id, &user.id).await?))
+    let existing = state.folders.get(&folder_id, &user.id).await.ok().flatten();
+    let deleted = state.folders.delete(&folder_id, &user.id).await?;
+    let title = existing
+        .as_ref()
+        .map(|f| f.title.as_str())
+        .unwrap_or(&folder_id);
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: existing.as_ref().map(|f| f.connection_id.as_str()),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.delete",
+            resource_type: "folder",
+            resource_id: Some(&folder_id),
+            summary: format!("Deleted folder {}", title),
+            metadata: None,
+            source: "web",
+        })
+        .await;
+    Ok(Json(deleted))
 }
 
 pub(crate) async fn queues(
@@ -84,12 +141,36 @@ pub(crate) async fn toggle_queue(
     Extension(user): Extension<AuthenticatedUser>,
     Path((folder_id, queue_id)): Path<(String, String)>,
 ) -> ApiResult<Json<bool>> {
-    Ok(Json(
-        state
-            .folders
-            .toggle_queue(&folder_id, &queue_id, &user.id)
-            .await?,
-    ))
+    let existing = state.folders.get(&folder_id, &user.id).await.ok().flatten();
+    let added = state
+        .folders
+        .toggle_queue(&folder_id, &queue_id, &user.id)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: existing.as_ref().map(|f| f.connection_id.as_str()),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.toggle_queue",
+            resource_type: "folder",
+            resource_id: Some(&folder_id),
+            summary: format!(
+                "{} queue in folder {}",
+                if added { "Added" } else { "Removed" },
+                existing
+                    .as_ref()
+                    .map(|f| f.title.as_str())
+                    .unwrap_or(&folder_id)
+            ),
+            metadata: Some(serde_json::json!({ "queueId": queue_id, "added": added })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(added))
 }
 
 pub(crate) async fn reorder(

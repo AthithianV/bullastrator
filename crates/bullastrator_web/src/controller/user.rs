@@ -9,6 +9,7 @@ use axum_extra::extract::{
 };
 use bullastrator_core::{
     models::user::{AuthResponse, LoginRequest, RegisterRequest},
+    services::audit_log::AuditEvent,
     state::AppState,
 };
 
@@ -18,6 +19,23 @@ pub(crate) async fn register(
     Json(request): Json<RegisterRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.register(request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &response.user.id,
+            user_email: Some(&response.user.email),
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.register",
+            resource_type: "user",
+            resource_id: Some(&response.user.id),
+            summary: format!("Registered user {}", response.user.email),
+            metadata: Some(serde_json::json!({ "role": response.user.role })),
+            source: "web",
+        })
+        .await;
     let cookie = session_cookie(&response.token, state.settings.secure_cookies);
     Ok((jar.add(cookie), Json(response)))
 }
@@ -28,6 +46,23 @@ pub(crate) async fn login(
     Json(request): Json<LoginRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.login(request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &response.user.id,
+            user_email: Some(&response.user.email),
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.login",
+            resource_type: "user",
+            resource_id: Some(&response.user.id),
+            summary: format!("Signed in {}", response.user.email),
+            metadata: None,
+            source: "web",
+        })
+        .await;
     let cookie = session_cookie(&response.token, state.settings.secure_cookies);
     Ok((jar.add(cookie), Json(response)))
 }

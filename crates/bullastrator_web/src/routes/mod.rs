@@ -1,3 +1,4 @@
+pub(crate) mod audit_log;
 pub(crate) mod connection;
 pub(crate) mod folder;
 pub(crate) mod job;
@@ -28,7 +29,8 @@ pub fn router(state: AppState) -> Router {
         .merge(folder::routes())
         .merge(queue::routes())
         .merge(tab::routes())
-        .merge(job::routes());
+        .merge(job::routes())
+        .merge(audit_log::routes());
 
     let protected_routes = Router::new()
         .merge(workspace::routes(state.clone()))

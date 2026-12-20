@@ -7,7 +7,10 @@ use axum::{
     extract::{Path, Query, State},
 };
 use bullastrator_core::{
-    services::queue::{QueueDetails, QueueMetrics, QueueWorker},
+    services::{
+        audit_log::AuditEvent,
+        queue::{QueueDetails, QueueMetrics, QueueWorker},
+    },
     state::AppState,
 };
 use serde::Deserialize;
@@ -24,7 +27,25 @@ pub(crate) async fn sync_queues(
 ) -> ApiResult<Json<Vec<String>>> {
     let queue_service = state.get_queue_service(&connection_id).await?;
 
-    Ok(Json(queue_service.sync_queues(&user.id).await?))
+    let queues = queue_service.sync_queues(&user.id).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "queue.sync",
+            resource_type: "queue",
+            resource_id: None,
+            summary: format!("Synced {} queue(s)", queues.len()),
+            metadata: Some(serde_json::json!({ "discoveredCount": queues.len() })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(queues))
 }
 
 pub(crate) async fn queue_details(
@@ -78,9 +99,33 @@ pub(crate) async fn pause_queue(
 ) -> ApiResult<Json<String>> {
     let queue_service = state.get_queue_service(&connection_id).await?;
 
-    Ok(Json(
-        queue_service
-            .pause_queue_service(&queue, request.paused, &user.id)
-            .await?,
-    ))
+    let result = queue_service
+        .pause_queue_service(&queue, request.paused, &user.id)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: Some(&queue),
+            action: if request.paused {
+                "queue.pause"
+            } else {
+                "queue.resume"
+            },
+            resource_type: "queue",
+            resource_id: Some(&queue),
+            summary: format!(
+                "{} queue {}",
+                if request.paused { "Paused" } else { "Resumed" },
+                queue
+            ),
+            metadata: Some(serde_json::json!({ "paused": request.paused })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(result))
 }
