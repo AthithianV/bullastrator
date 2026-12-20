@@ -80,7 +80,7 @@
             connectionId: connectionId,
             params: QueueState.getDefaultParams(connectionId, queueName),
         });
-        queueStore.setActiveNode(queueId);
+        queueStore.selectQueue(queueId, connectionId);
     }
 </script>
 
@@ -89,7 +89,7 @@
         value={folder.id.toString()}
         class="border-b-0 last:border-b-0"
     >
-        {#if isWorkspaceAdmin && explorerStore.renameFolderId === folder.id}
+        {#if (isWorkspaceAdmin || folder.role === "EDITOR") && explorerStore.renameFolderId === folder.id}
             <CreateEditFolder
                 connectionId={folder.connectionId}
                 folderId={folder.id}

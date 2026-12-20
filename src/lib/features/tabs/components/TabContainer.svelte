@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Folder, LoaderCircle, Workflow, X } from "@lucide/svelte";
+    import { Folder, History, LoaderCircle, Workflow, X } from "@lucide/svelte";
     import { cn } from "shared/utils";
     import * as Avatar from "ui/avatar";
     import Button from "ui/button/button.svelte";
@@ -22,6 +22,7 @@
 
     import QueueTab from "queue/components/QueueTab.svelte";
     import { tick, untrack } from "svelte";
+    import AuditLogTab from "../../audit/components/AuditLogTab.svelte";
     import FolderTab from "../../folder/components/FolderTab.svelte";
     import { tabStore } from "../store/tabStore.svelte";
 
@@ -149,26 +150,31 @@
                                 onchangecapture={() =>
                                     tabStore.setActiveTab(tab.id)}
                             >
-                                <Avatar.Root
-                                    class="flex items-center justify-center"
-                                >
-                                    <Avatar.Fallback
-                                        class={cn(
-                                            "flex items-center justify-center",
-                                            "h-3/4 w-3/4",
-                                            "rounded-full p-2",
-                                            "text-[10px] text-white font-semibold italics",
-                                        )}
-                                        style={avatarStyle(tab.connectionColor)}
+                                {#if tab.connectionLabel}
+                                    <Avatar.Root
+                                        class="flex items-center justify-center"
                                     >
-                                        {tab.connectionLabel}
-                                    </Avatar.Fallback>
-                                </Avatar.Root>
+                                        <Avatar.Fallback
+                                            class={cn(
+                                                "flex items-center justify-center",
+                                                "h-3/4 w-3/4",
+                                                "rounded-full p-2",
+                                                "text-[10px] text-white font-semibold italics",
+                                            )}
+                                            style={avatarStyle(tab.connectionColor)}
+                                        >
+                                            {tab.connectionLabel}
+                                        </Avatar.Fallback>
+                                    </Avatar.Root>
+                                {/if}
                                 {#if tab.params.type === "QUEUE"}
                                     <Workflow />
                                 {/if}
                                 {#if tab.params.type === "FOLDER"}
                                     <Folder fill="currentColor" />
+                                {/if}
+                                {#if tab.params.type === "AUDIT"}
+                                    <History class="h-4 w-4" />
                                 {/if}
 
                                 {tab.title}
@@ -208,6 +214,8 @@
                                         tabParams={tab.params}
                                         tabId={tab.id}
                                     />
+                                {:else if tab.params.type === "AUDIT"}
+                                    <AuditLogTab />
                                 {/if}
                             {/key}
                         {/if}

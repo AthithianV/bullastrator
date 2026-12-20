@@ -1,4 +1,5 @@
-use bullastrator_core::services::queue::QueueDetails;
+use bullastrator_core::services::audit_log::AuditEvent;
+use bullastrator_core::services::queue::{QueueDetails, QueueMetrics, QueueWorker};
 use bullastrator_core::state::AppState;
 use bullastrator_storage::models::{ConnectionWithQueues, Queue};
 use tauri::{State, command};
@@ -22,11 +23,28 @@ pub async fn sync_all_queue_names(
         .get_queue_service(&connection_id)
         .await
         .map_err(|error| error.to_string())?;
-    service
+    let queues = service
         .sync_queues(&user_id)
         .await
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "queue.sync",
+            resource_type: "queue",
+            resource_id: None,
+            summary: format!("Synced {} queue(s)", queues.len()),
+            metadata: Some(serde_json::json!({ "discoveredCount": queues.len() })),
+            source: "desktop",
+        })
+        .await;
+    Ok(())
 }
 
 #[command]
@@ -69,10 +87,36 @@ pub async fn pause_queue(
         .get_queue_service(&connection_id)
         .await
         .map_err(|error| error.to_string())?;
-    service
+    let result = service
         .pause_queue_service(&queue_name, should_pause, &user_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: Some(&queue_name),
+            action: if should_pause {
+                "queue.pause"
+            } else {
+                "queue.resume"
+            },
+            resource_type: "queue",
+            resource_id: Some(&queue_name),
+            summary: format!(
+                "{} queue {}",
+                if should_pause { "Paused" } else { "Resumed" },
+                queue_name
+            ),
+            metadata: Some(serde_json::json!({ "paused": should_pause })),
+            source: "desktop",
+        })
+        .await;
+    Ok(result)
 }
 
 #[command]
@@ -88,6 +132,41 @@ pub async fn get_queue_details(
         .map_err(|error| error.to_string())?;
     service
         .get_queue_details_service(&queue_name, &user_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn get_queue_workers(
+    state: State<'_, AppState>,
+    connection_id: String,
+    queue_name: String,
+) -> Result<Vec<QueueWorker>, String> {
+    let user_id = user_id(&state).await?;
+    let service = state
+        .get_queue_service(&connection_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .get_queue_workers_service(&queue_name, &user_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn get_queue_metrics(
+    state: State<'_, AppState>,
+    connection_id: String,
+    queue_name: String,
+    range_minutes: Option<u64>,
+) -> Result<QueueMetrics, String> {
+    let user_id = user_id(&state).await?;
+    let service = state
+        .get_queue_service(&connection_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .get_queue_metrics_service(&queue_name, range_minutes.unwrap_or(60), &user_id)
         .await
         .map_err(|error| error.to_string())
 }

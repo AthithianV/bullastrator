@@ -50,6 +50,8 @@ async fn workspace_admin_can_manage_connections_while_member_cannot() {
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
             role: "MEMBER".into(),
+            folder_scope: None,
+            queue_scope: None,
         })
         .await
         .unwrap();
@@ -103,6 +105,7 @@ async fn workspace_admin_can_manage_connections_while_member_cannot() {
             &ws_role.id,
             UpdateUserRole {
                 role: "ADMIN".into(),
+                ..Default::default()
             },
         )
         .await
@@ -195,13 +198,15 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
         .await
         .unwrap();
 
-    // Viewer User: Workspace MEMBER + Connection VIEWER on conn_granted only.
+    // Viewer User: Workspace MEMBER + Connection VIEWER (ALL scopes) on conn_granted only.
     ctx.roles
         .create(CreateUserRole {
             user_id: viewer.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
             role: "MEMBER".into(),
+            folder_scope: None,
+            queue_scope: None,
         })
         .await
         .unwrap();
@@ -211,6 +216,8 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
             entity_type: "CONNECTION".into(),
             entity_id: conn_granted.id.clone(),
             role: "VIEWER".into(),
+            folder_scope: Some("ALL".into()),
+            queue_scope: Some("ALL".into()),
         })
         .await
         .unwrap();
@@ -260,13 +267,15 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
             .is_err()
     );
 
-    // Editor User: Workspace MEMBER + Connection EDITOR -> can edit folders, but not admin the connection.
+    // Editor User: Workspace MEMBER + Connection EDITOR (ALL scopes) -> can edit folders, but not admin the connection.
     ctx.roles
         .create(CreateUserRole {
             user_id: editor.id.clone(),
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
             role: "MEMBER".into(),
+            folder_scope: None,
+            queue_scope: None,
         })
         .await
         .unwrap();
@@ -276,6 +285,8 @@ async fn workspace_member_requires_explicit_connection_role_and_folders_inherit_
             entity_type: "CONNECTION".into(),
             entity_id: conn_granted.id.clone(),
             role: "EDITOR".into(),
+            folder_scope: Some("ALL".into()),
+            queue_scope: Some("ALL".into()),
         })
         .await
         .unwrap();
@@ -369,4 +380,263 @@ async fn connection_sync_lock_blocks_concurrent_acquire_until_released() {
         .unwrap()
         .unwrap();
     assert!(!details_after.is_syncing);
+}
+
+#[tokio::test]
+async fn granular_folder_and_queue_roles_enforce_least_privilege_and_precedence() {
+    let ctx = setup().await;
+
+    let admin = ctx
+        .users
+        .register("Admin", "admin@example.com", "hash")
+        .await
+        .unwrap();
+    let member = ctx
+        .users
+        .register("Member", "member@example.com", "hash")
+        .await
+        .unwrap();
+
+    let ws = ctx
+        .workspaces
+        .create(
+            &admin.id,
+            CreateWorkspace {
+                name: "Granular WS".into(),
+                color: None,
+                icon: None,
+            },
+        )
+        .await
+        .unwrap();
+    ctx.workspaces.select(&ws.id, &admin.id).await.unwrap();
+    let conn = ctx
+        .connections
+        .create(&admin.id, sample_connection("redis-granular"))
+        .await
+        .unwrap();
+
+    let folder_a = ctx
+        .folders
+        .create(
+            &admin.id,
+            CreateFolder {
+                connection_id: conn.id.clone(),
+                user_id: None,
+                title: Some("Billing".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let folder_b = ctx
+        .folders
+        .create(
+            &admin.id,
+            CreateFolder {
+                connection_id: conn.id.clone(),
+                user_id: None,
+                title: Some("Emails".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Seed three queues directly in SQLite (no Redis required).
+    for (id, name) in [
+        ("q-bill-1", "billing-invoices"),
+        ("q-bill-2", "billing-refunds"),
+        ("q-email-1", "email-send"),
+        ("q-orphan", "orphan-queue"),
+    ] {
+        sqlx::query("INSERT INTO queues (id, connection_id, queue_name) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(&conn.id)
+            .bind(name)
+            .execute(&ctx.pool)
+            .await
+            .unwrap();
+    }
+    ctx.folders
+        .toggle_queue(&folder_a.id, "q-bill-1", &admin.id)
+        .await
+        .unwrap();
+    ctx.folders
+        .toggle_queue(&folder_a.id, "q-bill-2", &admin.id)
+        .await
+        .unwrap();
+    ctx.folders
+        .toggle_queue(&folder_b.id, "q-email-1", &admin.id)
+        .await
+        .unwrap();
+
+    // Grant member WORKSPACE MEMBER + CONNECTION VIEWER (defaults to SELECTED scopes).
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "WORKSPACE".into(),
+            entity_id: ws.id.clone(),
+            role: "MEMBER".into(),
+            folder_scope: None,
+            queue_scope: None,
+        })
+        .await
+        .unwrap();
+    let conn_role = ctx
+        .roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "CONNECTION".into(),
+            entity_id: conn.id.clone(),
+            role: "VIEWER".into(),
+            folder_scope: None,
+            queue_scope: None,
+        })
+        .await
+        .unwrap();
+    ctx.workspaces.select(&ws.id, &member.id).await.unwrap();
+
+    // Least privilege: nothing inside the connection is visible yet.
+    let initial_folders = ctx.folders.list(&conn.id, &member.id).await.unwrap();
+    assert_eq!(initial_folders.len(), 1); // Only built-in All Queues folder
+    assert_eq!(initial_folders[0].folder.id, conn.id);
+    assert!(initial_folders[0].queues.is_empty());
+    assert!(
+        ctx.connections
+            .authorize_queue(&conn.id, "billing-invoices", &member.id, ConnectionRole::VIEWER)
+            .await
+            .is_err()
+    );
+    assert!(
+        ctx.connections
+            .authorize_folder(&folder_a.id, &conn.id, &member.id, ConnectionRole::VIEWER)
+            .await
+            .is_err()
+    );
+
+    // Options endpoint excludes built-in All Queues folder and filters by connection.
+    let folder_opts = ctx
+        .roles
+        .options("FOLDER", &member.id, None, Some(&conn.id), 0, 50)
+        .await
+        .unwrap();
+    assert_eq!(folder_opts.items.len(), 2);
+    let queue_opts = ctx
+        .roles
+        .options("QUEUE", &member.id, None, Some(&conn.id), 0, 50)
+        .await
+        .unwrap();
+    assert_eq!(queue_opts.items.len(), 4);
+
+    // Grant Billing folder as EDITOR -> inherits EDITOR on billing-invoices & billing-refunds.
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "FOLDER".into(),
+            entity_id: folder_a.id.clone(),
+            role: "EDITOR".into(),
+            folder_scope: None,
+            queue_scope: None,
+        })
+        .await
+        .unwrap();
+    // Explicitly restrict billing-refunds to VIEWER (explicit queue role overrides folder role).
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "QUEUE".into(),
+            entity_id: "q-bill-2".into(),
+            role: "VIEWER".into(),
+            folder_scope: None,
+            queue_scope: None,
+        })
+        .await
+        .unwrap();
+    // Explicitly grant orphan-queue as EDITOR (even though it's not in any folder).
+    ctx.roles
+        .create(CreateUserRole {
+            user_id: member.id.clone(),
+            entity_type: "QUEUE".into(),
+            entity_id: "q-orphan".into(),
+            role: "EDITOR".into(),
+            folder_scope: None,
+            queue_scope: None,
+        })
+        .await
+        .unwrap();
+
+    // Folders list contains All Queues + Billing only (not Emails).
+    let member_folders = ctx.folders.list(&conn.id, &member.id).await.unwrap();
+    assert_eq!(member_folders.len(), 2);
+    let billing_folder = member_folders
+        .iter()
+        .find(|f| f.folder.id == folder_a.id)
+        .unwrap();
+    assert_eq!(billing_folder.folder.role.as_deref(), Some("EDITOR"));
+    assert_eq!(billing_folder.queues.len(), 2);
+
+    // All Queues shows only the 3 accessible queues (not email-send).
+    let all_queues_folder = member_folders
+        .iter()
+        .find(|f| f.folder.id == conn.id)
+        .unwrap();
+    let all_names: Vec<&str> = all_queues_folder
+        .queues
+        .iter()
+        .map(|q| q.queue_name.as_str())
+        .collect();
+    assert_eq!(all_names.len(), 3);
+    assert!(all_names.contains(&"billing-invoices"));
+    assert!(all_names.contains(&"billing-refunds"));
+    assert!(all_names.contains(&"orphan-queue"));
+    assert!(!all_names.contains(&"email-send"));
+
+    // Verify effective permissions.
+    assert_eq!(
+        ctx.connections
+            .authorize_queue(&conn.id, "billing-invoices", &member.id, ConnectionRole::EDITOR)
+            .await
+            .unwrap(),
+        "EDITOR"
+    );
+    assert!(
+        ctx.connections
+            .authorize_queue(&conn.id, "billing-refunds", &member.id, ConnectionRole::EDITOR)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        ctx.connections
+            .authorize_queue(&conn.id, "billing-refunds", &member.id, ConnectionRole::VIEWER)
+            .await
+            .unwrap(),
+        "VIEWER"
+    );
+    assert_eq!(
+        ctx.connections
+            .authorize_queue(&conn.id, "orphan-queue", &member.id, ConnectionRole::EDITOR)
+            .await
+            .unwrap(),
+        "EDITOR"
+    );
+    assert!(
+        ctx.connections
+            .authorize_queue(&conn.id, "email-send", &member.id, ConnectionRole::VIEWER)
+            .await
+            .is_err()
+    );
+
+    // Deleting the connection role cascades to folder and queue role grants.
+    ctx.roles.delete(&conn_role.id).await.unwrap();
+    let remaining_folders = ctx
+        .roles
+        .list(Some(&member.id), Some("FOLDER"), None, 0, 50)
+        .await
+        .unwrap();
+    let remaining_queues = ctx
+        .roles
+        .list(Some(&member.id), Some("QUEUE"), None, 0, 50)
+        .await
+        .unwrap();
+    assert!(remaining_folders.items.is_empty());
+    assert!(remaining_queues.items.is_empty());
 }

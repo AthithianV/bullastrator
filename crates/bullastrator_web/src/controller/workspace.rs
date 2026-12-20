@@ -6,7 +6,7 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use bullastrator_core::state::AppState;
+use bullastrator_core::{services::audit_log::AuditEvent, state::AppState};
 use bullastrator_storage::models::{
     CreateWorkspace, CreateWorkspaceMember, UpdateWorkspace, UpdateWorkspaceMember, Workspace,
     WorkspaceMember,
@@ -17,7 +17,25 @@ pub(crate) async fn create(
     Extension(user): Extension<AuthenticatedUser>,
     Json(request): Json<CreateWorkspace>,
 ) -> ApiResult<Json<Workspace>> {
-    Ok(Json(state.workspaces.create(&user.id, request).await?))
+    let workspace = state.workspaces.create(&user.id, request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: Some(&workspace.id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.create",
+            resource_type: "workspace",
+            resource_id: Some(&workspace.id),
+            summary: format!("Created workspace {}", workspace.name),
+            metadata: Some(serde_json::json!({ "workspaceName": workspace.name })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(workspace))
 }
 
 pub(crate) async fn get(
@@ -41,12 +59,28 @@ pub(crate) async fn update(
     Path(workspace_id): Path<String>,
     Json(request): Json<UpdateWorkspace>,
 ) -> ApiResult<Json<Workspace>> {
-    Ok(Json(
-        state
-            .workspaces
-            .update(&workspace_id, &user.id, request)
-            .await?,
-    ))
+    let workspace = state
+        .workspaces
+        .update(&workspace_id, &user.id, request)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: Some(&workspace.id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.update",
+            resource_type: "workspace",
+            resource_id: Some(&workspace.id),
+            summary: format!("Updated workspace {}", workspace.name),
+            metadata: Some(serde_json::json!({ "workspaceName": workspace.name })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(workspace))
 }
 
 pub(crate) async fn delete(
@@ -54,9 +88,35 @@ pub(crate) async fn delete(
     Extension(user): Extension<AuthenticatedUser>,
     Path(workspace_id): Path<String>,
 ) -> ApiResult<Json<u64>> {
-    Ok(Json(
-        state.workspaces.delete(&workspace_id, &user.id).await?,
-    ))
+    let existing = state
+        .workspaces
+        .get(&workspace_id, &user.id)
+        .await
+        .ok()
+        .flatten();
+    let deleted = state.workspaces.delete(&workspace_id, &user.id).await?;
+    let name = existing
+        .as_ref()
+        .map(|w| w.name.as_str())
+        .unwrap_or(&workspace_id);
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.delete",
+            resource_type: "workspace",
+            resource_id: Some(&workspace_id),
+            summary: format!("Deleted workspace {}", name),
+            metadata: None,
+            source: "web",
+        })
+        .await;
+    Ok(Json(deleted))
 }
 
 pub(crate) async fn select(

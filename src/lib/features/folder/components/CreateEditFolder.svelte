@@ -110,7 +110,11 @@
     >
         <Tooltip open={!!folderError}>
             <TooltipTrigger class="flex gap-2 items-center">
-                <Folder class="w-4 h-4" />
+                <Folder
+                    class="w-4 h-4 shrink-0"
+                    fill="currentColor"
+                    strokeWidth={2.5}
+                />
                 <Input
                     bind:ref={inputElement}
                     bind:value={newFolderName}

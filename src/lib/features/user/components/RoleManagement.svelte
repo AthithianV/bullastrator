@@ -8,7 +8,12 @@
         useGetUserRoles,
         useUpdateUserRole,
     } from "../hooks/user.roles.hooks";
-    import type { RoleEntityOption, UserRole } from "../interface";
+    import type {
+        AccessScope,
+        RoleEntityOption,
+        RoleEntityType,
+        UserRole,
+    } from "../interface";
     import Button from "components/ui/button/button.svelte";
     import Input from "components/ui/input/input.svelte";
     import Checkbox from "components/ui/checkbox/checkbox.svelte";
@@ -16,11 +21,11 @@
     import * as Resizable from "components/ui/resizable";
     import * as Command from "components/ui/command";
 
-    type AccessTab = "WORKSPACE" | "CONNECTION";
-
-    const tabs: Array<{ value: AccessTab; label: string }> = [
-        { value: "WORKSPACE", label: "Workspaces" },
-        { value: "CONNECTION", label: "Connections" },
+    const tabs: Array<{ value: RoleEntityType; label: string; singular: string }> = [
+        { value: "WORKSPACE", label: "Workspaces", singular: "workspace" },
+        { value: "CONNECTION", label: "Connections", singular: "connection" },
+        { value: "FOLDER", label: "Folders", singular: "folder" },
+        { value: "QUEUE", label: "Queues", singular: "queue" },
     ];
 
     const workspaceRoleOptions = [
@@ -28,32 +33,48 @@
         { value: "ADMIN", label: "Admin" },
     ];
 
-    const connectionRoleOptions = [
-        { value: "VIEWER", label: "Viewer" },
-        { value: "EDITOR", label: "Editor" },
+    const resourceRoleOptions = [
+        { value: "VIEWER", label: "Read (Viewer)" },
+        { value: "EDITOR", label: "Write (Editor)" },
     ];
 
-    function roleOptionsFor(entityType: AccessTab) {
+    const scopeOptions: Array<{ value: AccessScope; label: string }> = [
+        { value: "SELECTED", label: "Selected" },
+        { value: "ALL", label: "All" },
+    ];
+
+    function roleOptionsFor(entityType: RoleEntityType) {
         return entityType === "WORKSPACE"
             ? workspaceRoleOptions
-            : connectionRoleOptions;
+            : resourceRoleOptions;
     }
 
     let { selectedUserId }: { selectedUserId: string } = $props();
 
-    let activeTab = $state<AccessTab>("WORKSPACE");
+    let activeTab = $state<RoleEntityType>("WORKSPACE");
     let input = $state("");
     let assignedInput = $state("");
+    let selectedConnectionId = $state("");
 
     const rolesQuery = useGetUserRoles(
         () => selectedUserId,
         () => activeTab,
         () => assignedInput,
     );
+    const assignedConnectionsQuery = useGetUserRoles(
+        () => selectedUserId,
+        () => "CONNECTION",
+        () => "",
+        () => activeTab === "FOLDER" || activeTab === "QUEUE",
+    );
     const optionsQuery = useGetRoleOptions(
         () => activeTab,
         () => selectedUserId,
         () => input,
+        () =>
+            activeTab === "FOLDER" || activeTab === "QUEUE"
+                ? selectedConnectionId
+                : "",
     );
     const createRole = useCreateUserRole(() => selectedUserId);
     const deleteRole = useDeleteUserRole(() => selectedUserId);
@@ -65,6 +86,9 @@
     const allOptionPages = $derived(
         optionsQuery.data?.pages.flatMap((page) => page.items) ?? [],
     );
+    const assignedConnections = $derived(
+        assignedConnectionsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    );
 
     const matchingOptions = $derived(allOptionPages);
 
@@ -74,14 +98,41 @@
         options: RoleEntityOption[];
     };
 
-    function groupByWorkspace(options: RoleEntityOption[]): OptionGroup[] {
+    function groupLabel(
+        entityType: RoleEntityType,
+        workspaceName?: string | null,
+        connectionName?: string | null,
+    ) {
+        const ws = workspaceName ?? "Workspace";
+        if (
+            (entityType === "FOLDER" || entityType === "QUEUE") &&
+            connectionName
+        ) {
+            return `${ws} · ${connectionName}`;
+        }
+        return ws;
+    }
+
+    function groupOptions(
+        entityType: RoleEntityType,
+        options: RoleEntityOption[],
+    ): OptionGroup[] {
         const groups = new Map<string, OptionGroup>();
 
         for (const option of options) {
-            const id = option.workspaceId ?? "unassigned";
+            const wsId = option.workspaceId ?? "unassigned";
+            const id =
+                entityType === "FOLDER" || entityType === "QUEUE"
+                    ? `${wsId}:${option.connectionId ?? "none"}`
+                    : wsId;
+            const name = groupLabel(
+                entityType,
+                option.workspaceName,
+                option.connectionName,
+            );
             const group = groups.get(id) ?? {
                 id,
-                name: option.workspaceName ?? "Workspace",
+                name,
                 options: [],
             };
             group.options.push(option);
@@ -91,7 +142,7 @@
         return [...groups.values()];
     }
 
-    const workspaceGroups = $derived(groupByWorkspace(matchingOptions));
+    const optionGroups = $derived(groupOptions(activeTab, matchingOptions));
 
     const visibleRoles = $derived(
         allRolePages.filter((role) => role.entityType === activeTab),
@@ -102,9 +153,11 @@
             name: role.entityName,
             workspaceId: role.workspaceId,
             workspaceName: role.workspaceName,
+            connectionId: role.connectionId,
+            connectionName: role.connectionName,
         })),
     );
-    const assignedWorkspaceGroups = $derived(groupByWorkspace(assignedItems));
+    const assignedGroups = $derived(groupOptions(activeTab, assignedItems));
 
     function roleForEntity(entityId: string) {
         return visibleRoles.find((role) => role.entityId === entityId);
@@ -127,18 +180,54 @@
             entityType: activeTab,
             entityId: entity.id,
             role: activeTab === "WORKSPACE" ? "MEMBER" : "VIEWER",
+            ...(activeTab === "CONNECTION"
+                ? { folderScope: "SELECTED", queueScope: "SELECTED" }
+                : {}),
         });
     }
 
     function changeRole(role: UserRole, value: string) {
         if (value === role.role) return;
-        updateRole.mutate({ id: role.id, role: value });
+        updateRole.mutate({
+            id: role.id,
+            role: value,
+            ...(role.entityType === "CONNECTION"
+                ? {
+                      folderScope: role.folderScope ?? "SELECTED",
+                      queueScope: role.queueScope ?? "SELECTED",
+                  }
+                : {}),
+        });
     }
 
-    function selectTab(tab: AccessTab) {
+    function changeScope(
+        role: UserRole,
+        field: "folderScope" | "queueScope",
+        value: string,
+    ) {
+        const scope = value as AccessScope;
+        if (role[field] === scope) return;
+        updateRole.mutate({
+            id: role.id,
+            role: role.role,
+            folderScope:
+                field === "folderScope"
+                    ? scope
+                    : (role.folderScope ?? "SELECTED"),
+            queueScope:
+                field === "queueScope"
+                    ? scope
+                    : (role.queueScope ?? "SELECTED"),
+        });
+    }
+
+    function selectTab(tab: RoleEntityType) {
         activeTab = tab;
         input = "";
         assignedInput = "";
+        if (tab !== "FOLDER" && tab !== "QUEUE") {
+            selectedConnectionId = "";
+        }
     }
 
     function loadMoreRoles(event: Event) {
@@ -169,44 +258,103 @@
 {#snippet roleCard(role: UserRole, label: string)}
     {@const options = roleOptionsFor(role.entityType)}
     <div
-        class="mb-1 flex min-h-16 flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2.5 sm:gap-3 sm:px-4"
+        class="mb-1 flex min-h-16 flex-col gap-2 rounded-lg bg-card px-3 py-2.5 sm:px-4"
     >
-        <div
-            class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-primary/15"
-        >
-            {role.entityName.substring(0, 1).toUpperCase()}
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div
+                class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-primary/15"
+            >
+                {role.entityName.substring(0, 1).toUpperCase()}
+            </div>
+            <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium">{role.entityName}</p>
+                <p class="mt-0.5 truncate text-xs text-muted-foreground">
+                    {#if role.connectionName && (role.entityType === "FOLDER" || role.entityType === "QUEUE")}
+                        {role.connectionName} · {label} access
+                    {:else}
+                        {label} access
+                    {/if}
+                </p>
+            </div>
+            <Select.Root
+                type="single"
+                value={role.role}
+                onValueChange={(value) => changeRole(role, value)}
+            >
+                <Select.Trigger class="h-8 w-36 bg-background text-xs">
+                    {options.find((option) => option.value === role.role)
+                        ?.label ?? role.role}
+                </Select.Trigger>
+                <Select.Content>
+                    {#each options as option}
+                        <Select.Item value={option.value}>
+                            {option.label}
+                        </Select.Item>
+                    {/each}
+                </Select.Content>
+            </Select.Root>
+            <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-8 shrink-0 text-muted-foreground hover:bg-red-500/10 hover:text-red-400"
+                aria-label={`Remove ${role.entityName} role`}
+                onclick={() => deleteRole.mutate(role.id)}
+            >
+                <Trash class="size-4" />
+            </Button>
         </div>
-        <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium">{role.entityName}</p>
-            <p class="mt-0.5 text-xs text-muted-foreground">{label} access</p>
-        </div>
-        <Select.Root
-            type="single"
-            value={role.role}
-            onValueChange={(value) => changeRole(role, value)}
-        >
-            <Select.Trigger class="h-8 w-32 bg-background text-xs">
-                {options.find((option) => option.value === role.role)?.label ??
-                    role.role}
-            </Select.Trigger>
-            <Select.Content>
-                {#each options as option}
-                    <Select.Item value={option.value}>
-                        {option.label}
-                    </Select.Item>
-                {/each}
-            </Select.Content>
-        </Select.Root>
-        <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            class="size-8 shrink-0 text-muted-foreground hover:bg-red-500/10 hover:text-red-400"
-            aria-label={`Remove ${role.entityName} role`}
-            onclick={() => deleteRole.mutate(role.id)}
-        >
-            <Trash class="size-4" />
-        </Button>
+
+        {#if role.entityType === "CONNECTION"}
+            {@const folderScope = role.folderScope ?? "SELECTED"}
+            {@const queueScope = role.queueScope ?? "SELECTED"}
+            <div
+                class="flex flex-wrap items-center gap-3 border-t border-border/50 pt-2 pl-12 text-xs text-muted-foreground"
+            >
+                <div class="flex items-center gap-2">
+                    <span>Folders:</span>
+                    <Select.Root
+                        type="single"
+                        value={folderScope}
+                        onValueChange={(value) =>
+                            changeScope(role, "folderScope", value)}
+                    >
+                        <Select.Trigger class="h-7 w-28 bg-background text-xs">
+                            {scopeOptions.find((o) => o.value === folderScope)
+                                ?.label ?? folderScope}
+                        </Select.Trigger>
+                        <Select.Content>
+                            {#each scopeOptions as option}
+                                <Select.Item value={option.value}>
+                                    {option.label}
+                                </Select.Item>
+                            {/each}
+                        </Select.Content>
+                    </Select.Root>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span>Queues:</span>
+                    <Select.Root
+                        type="single"
+                        value={queueScope}
+                        onValueChange={(value) =>
+                            changeScope(role, "queueScope", value)}
+                    >
+                        <Select.Trigger class="h-7 w-28 bg-background text-xs">
+                            {scopeOptions.find((o) => o.value === queueScope)
+                                ?.label ?? queueScope}
+                        </Select.Trigger>
+                        <Select.Content>
+                            {#each scopeOptions as option}
+                                <Select.Item value={option.value}>
+                                    {option.label}
+                                </Select.Item>
+                            {/each}
+                        </Select.Content>
+                    </Select.Root>
+                </div>
+            </div>
+        {/if}
     </div>
 {/snippet}
 
@@ -215,7 +363,7 @@
     class="flex h-full min-h-0 flex-1 flex-col gap-0"
 >
     <Tabs.List
-        class="mx-2 py-2 rounded-none border-b grid h-auto w-auto grid-cols-2"
+        class="mx-2 py-2 rounded-none border-b grid h-auto w-auto grid-cols-4"
     >
         {#each tabs as tab}
             <Tabs.Trigger
@@ -237,15 +385,15 @@
                 class="min-h-0 flex-1 w-full gap-1"
             >
                 <Resizable.Pane
-                    defaultSize={50}
-                    minSize={50}
+                    defaultSize={55}
+                    minSize={45}
                     class="min-h-0 min-w-0 flex-1 overflow-hidden"
                 >
                     <div class="shrink-0 pb-3">
                         <div
-                            class="flex items-center bg-card rounded-lg px-4 w-[50%]"
+                            class="flex items-center bg-card rounded-lg px-4 w-[60%]"
                         >
-                            <Search class="h-4 w-4" />
+                            <Search class="h-4 w-4 shrink-0" />
                             <Input
                                 bind:value={assignedInput}
                                 placeholder={`Search assigned ${tab.label.toLowerCase()}...`}
@@ -261,11 +409,15 @@
                             <div
                                 class="rounded-lg border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
                             >
-                                Select a {tab.label.toLowerCase().slice(0, -1)} to
-                                assign access.
+                                {#if tab.value === "FOLDER" || tab.value === "QUEUE"}
+                                    Select a {tab.singular} on the right to grant
+                                    Read or Write access.
+                                {:else}
+                                    Select a {tab.singular} to assign access.
+                                {/if}
                             </div>
                         {:else}
-                            {#each assignedWorkspaceGroups as group (group.id)}
+                            {#each assignedGroups as group (group.id)}
                                 <p
                                     class="px-2! py-2! text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                                 >
@@ -276,7 +428,8 @@
                                     {#if role}
                                         {@render roleCard(
                                             role,
-                                            tab.label.slice(0, -1),
+                                            tab.singular.charAt(0).toUpperCase() +
+                                                tab.singular.slice(1),
                                         )}
                                     {/if}
                                 {/each}
@@ -288,13 +441,57 @@
                 <Resizable.Handle class="bg-transparent" />
 
                 <Resizable.Pane
-                    defaultSize={30}
+                    defaultSize={45}
                     minSize={30}
                     class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-card"
                 >
                     <Command.Root
                         class="h-full min-h-0 max-h-full flex-1 rounded-lg bg-card p-2"
                     >
+                        {#if activeTab === "FOLDER" || activeTab === "QUEUE"}
+                            <div class="mb-2 px-1">
+                                <Select.Root
+                                    type="single"
+                                    value={selectedConnectionId || "__all__"}
+                                    onValueChange={(value) => {
+                                        selectedConnectionId =
+                                            value === "__all__" ? "" : value;
+                                    }}
+                                >
+                                    <Select.Trigger
+                                        class="h-8 w-full bg-background text-xs"
+                                    >
+                                        {#if selectedConnectionId}
+                                            {assignedConnections.find(
+                                                (c) =>
+                                                    c.entityId ===
+                                                    selectedConnectionId,
+                                            )?.entityName ?? "Connection"}
+                                        {:else}
+                                            All assigned connections
+                                        {/if}
+                                    </Select.Trigger>
+                                    <Select.Content>
+                                        <Select.Item value="__all__">
+                                            All assigned connections
+                                        </Select.Item>
+                                        {#each assignedConnections as conn (conn.entityId)}
+                                            <Select.Item value={conn.entityId}>
+                                                {conn.entityName}
+                                                {#if conn.workspaceName}
+                                                    <span
+                                                        class="ml-1 text-muted-foreground"
+                                                    >
+                                                        ({conn.workspaceName})
+                                                    </span>
+                                                {/if}
+                                            </Select.Item>
+                                        {/each}
+                                    </Select.Content>
+                                </Select.Root>
+                            </div>
+                        {/if}
+
                         <div class="border-b mb-1">
                             <Command.Input
                                 bind:value={input}
@@ -317,12 +514,17 @@
                                 <p
                                     class="px-3 py-6 text-center text-sm text-muted-foreground"
                                 >
-                                    {input
-                                        ? "No matching resources."
-                                        : `No ${tab.label.toLowerCase()} available.`}
+                                    {#if input}
+                                        No matching resources.
+                                    {:else if activeTab === "FOLDER" || activeTab === "QUEUE"}
+                                        Assign a connection first to select
+                                        {tab.label.toLowerCase()}.
+                                    {:else}
+                                        No {tab.label.toLowerCase()} available.
+                                    {/if}
                                 </p>
                             {:else if activeTab === "WORKSPACE"}
-                                {#each workspaceGroups as group (group.id)}
+                                {#each optionGroups as group (group.id)}
                                     <div class="mb-3 last:mb-0">
                                         <p
                                             class="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
@@ -359,11 +561,11 @@
                                     </div>
                                 {/each}
                             {:else}
-                                {#each workspaceGroups as group (group.id)}
+                                {#each optionGroups as group (group.id)}
                                     <Command.Group heading={group.name}>
                                         {#each group.options as option (option.id)}
                                             <Command.Item
-                                                value={`${group.name} ${option.name}`}
+                                                value={`${group.name} ${option.name} ${option.id}`}
                                                 onSelect={() =>
                                                     toggleAssignment(option)}
                                                 class="px-3 py-2.5 hover:bg-muted/60! [&_svg:not([class*='text-'])]:text-black aria-selected:bg-muted/60 aria-selected:text-white"

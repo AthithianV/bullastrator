@@ -1,10 +1,12 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, bail};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::models::{
-    Connection, ConnectionDetails, ConnectionRole, ConnectionWithQueues, CreateConnection, Queue,
-    UpdateConnection, WorkspacePermissionError,
+    AccessScope, Connection, ConnectionAccess, ConnectionDetails, ConnectionRole,
+    ConnectionWithQueues, CreateConnection, Queue, UpdateConnection, WorkspacePermissionError,
     connection::{ConnectionCredentials, InsecureConnectionCredentials},
 };
 
@@ -14,6 +16,8 @@ struct ConnectionQueueRow {
     workspace_id: String,
     connection_name: String,
     role: String,
+    folder_scope: Option<String>,
+    queue_scope: Option<String>,
     color: Option<String>,
     label: Option<String>,
     queue_id: Option<String>,
@@ -34,6 +38,8 @@ fn collect_connection_queues(rows: Vec<ConnectionQueueRow>) -> Vec<ConnectionWit
                     name: row.connection_name,
                     is_syncing: false,
                     role: row.role,
+                    folder_scope: row.folder_scope,
+                    queue_scope: row.queue_scope,
                     color: row.color,
                     label: row.label,
                     queues: Vec::new(),
@@ -48,6 +54,7 @@ fn collect_connection_queues(rows: Vec<ConnectionQueueRow>) -> Vec<ConnectionWit
                 id,
                 connection_id,
                 queue_name,
+                role: None,
             });
         }
     }
@@ -69,9 +76,20 @@ impl ConnectionRepository {
         connection_id: &str,
         user_id: &str,
     ) -> Result<Option<ConnectionRole>, WorkspacePermissionError> {
-        let role: Option<String> = sqlx::query_scalar(
+        Ok(self
+            .get_user_access(connection_id, user_id)
+            .await?
+            .map(|access| access.role))
+    }
+
+    pub async fn get_user_access(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<Option<ConnectionAccess>, WorkspacePermissionError> {
+        let row: Option<(String, String, String)> = sqlx::query_as(
             r#"
-            SELECT role
+            SELECT role, folder_scope, queue_scope
             FROM user_connection_roles
             WHERE connection_id = ?
               AND user_id = ?
@@ -83,8 +101,99 @@ impl ConnectionRepository {
         .await
         .map_err(|e| WorkspacePermissionError::InvalidRole(e.to_string()))?;
 
-        role.map(|value| ConnectionRole::from_string(&value))
-            .transpose()
+        row.map(|(role, folder_scope, queue_scope)| {
+            Ok(ConnectionAccess {
+                role: ConnectionRole::from_string(&role)?,
+                folder_scope: AccessScope::from_string(&folder_scope)?,
+                queue_scope: AccessScope::from_string(&queue_scope)?,
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn get_user_folder_roles(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<HashMap<String, ConnectionRole>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            r#"
+            SELECT ufr.folder_id, ufr.role
+            FROM user_folder_roles ufr
+            JOIN folders f ON f.id = ufr.folder_id
+            WHERE f.connection_id = ?
+              AND f.id <> f.connection_id
+              AND ufr.user_id = ?
+            "#,
+        )
+        .bind(connection_id)
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut map = HashMap::with_capacity(rows.len());
+        for (folder_id, role) in rows {
+            map.insert(folder_id, ConnectionRole::from_string(&role)?);
+        }
+        Ok(map)
+    }
+
+    pub async fn get_user_queue_roles(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<HashMap<String, ConnectionRole>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            r#"
+            SELECT uqr.queue_id, uqr.role
+            FROM user_queue_roles uqr
+            JOIN queues q ON q.id = uqr.queue_id
+            WHERE q.connection_id = ?
+              AND uqr.user_id = ?
+            "#,
+        )
+        .bind(connection_id)
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut map = HashMap::with_capacity(rows.len());
+        for (queue_id, role) in rows {
+            map.insert(queue_id, ConnectionRole::from_string(&role)?);
+        }
+        Ok(map)
+    }
+
+    pub async fn get_folder_queue_memberships(
+        &self,
+        connection_id: &str,
+    ) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as(
+            r#"
+            SELECT fq.folder_id, fq.queue_id
+            FROM folder_queues fq
+            JOIN folders f ON f.id = fq.folder_id
+            WHERE f.connection_id = ?
+              AND f.id <> f.connection_id
+            "#,
+        )
+        .bind(connection_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn get_queue_id_by_name(
+        &self,
+        connection_id: &str,
+        queue_name: &str,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM queues WHERE connection_id = ? AND queue_name = ? LIMIT 1",
+        )
+        .bind(connection_id)
+        .bind(queue_name)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     pub async fn create(
@@ -228,6 +337,8 @@ impl ConnectionRepository {
                     c.workspace_id,
                     c.name AS connection_name,
                     'ADMIN' AS role,
+                    'ALL' AS folder_scope,
+                    'ALL' AS queue_scope,
                     c.color,
                     c.label,
                     q.id AS queue_id,
@@ -258,6 +369,8 @@ impl ConnectionRepository {
                     c.workspace_id,
                     c.name AS connection_name,
                     ucr.role AS role,
+                    ucr.folder_scope AS folder_scope,
+                    ucr.queue_scope AS queue_scope,
                     c.color,
                     c.label,
                     q.id AS queue_id,

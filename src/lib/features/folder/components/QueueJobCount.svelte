@@ -8,8 +8,11 @@
     import {
         useCreateTab,
         useGetTabs,
+        useSetActiveTab,
         useUpdateTab,
     } from "tabs/hooks/tab.hooks";
+    import { tabStore } from "tabs/store/tabStore.svelte";
+    import { queueStore } from "queue/store/queueStore.svelte";
     import { QUEUE_STATUS_TAB } from "queue/constants/queueConstants";
     import { Play } from "@lucide/svelte";
 
@@ -17,6 +20,7 @@
 
     const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: updateTab } = useUpdateTab();
+    const { mutateAsync: setActiveTab } = useSetActiveTab();
 
     let counts = $derived(queue.counts);
     let total = $derived(counts.total);
@@ -56,7 +60,10 @@
                     },
                 },
             });
+            tabStore.setActiveTab(tabExists.id);
+            await setActiveTab(tabExists.id);
         }
+        queueStore.selectQueue(queueId, connectionId);
     }
 </script>
 

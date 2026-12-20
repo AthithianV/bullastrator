@@ -104,6 +104,7 @@ impl FolderRepository {
                         connection_id: row.folder_connection_id.clone(),
                         user_id: row.folder_user_id.clone(),
                         title: row.folder_title.clone(),
+                        role: None,
                     },
                     queues: Vec::new(),
                 });
@@ -117,6 +118,7 @@ impl FolderRepository {
                     id,
                     connection_id,
                     queue_name,
+                    role: None,
                 });
             }
         }

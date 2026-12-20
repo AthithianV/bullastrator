@@ -8,6 +8,7 @@ import type {
   AddJobPayload,
   DeleteJobsPayload,
   GetJobsPayload,
+  JobFilterType,
   PromoteJobsPayload,
   RetryJobPayload,
   UpdateJobPayload,
@@ -80,16 +81,20 @@ export const useGetJobById = () => {
   });
 };
 
-export const useGetJobData = () => {
+export const EXPORT_JOB_DATA_PAGE_SIZE = 100;
+
+export const useGetJobData = (
+  isEnabled: () => boolean = () => false,
+  includeFailedReason: () => boolean = () => false,
+) => {
   const queueState = useQueueState();
 
-  return createQuery(() => {
-    const payload = {
-      queueName: queueState.queueName,
-      connectionId: queueState.connectionId,
-      jobIds: queueState.active.selectedJobIds,
-      status: queueState.currentStatus,
-    };
+  return createInfiniteQuery<unknown[], Error>(() => {
+    const selectedJobIds = [...queueState.active.selectedJobIds];
+    const isSelectionMode = selectedJobIds.length > 0;
+    const selectionKey = isSelectionMode ? [...selectedJobIds].sort().join(",") : "ALL";
+    const totalCount = queueState.jobCounts[queueState.currentStatus] ?? 0;
+    const withFailedReason = includeFailedReason();
 
     return {
       queryKey: [
@@ -99,9 +104,31 @@ export const useGetJobData = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        selectionKey,
+        withFailedReason,
       ],
-      queryFn: () =>
-        invokeWrapper<JobDetails>(
+      initialPageParam: 0,
+      queryFn: ({ pageParam }) => {
+        const start = Number(pageParam) || 0;
+        const payload = isSelectionMode
+          ? {
+              queueName: queueState.queueName,
+              connectionId: queueState.connectionId,
+              jobIds: selectedJobIds,
+              status: queueState.currentStatus,
+              includeFailedReason: withFailedReason,
+            }
+          : {
+              queueName: queueState.queueName,
+              connectionId: queueState.connectionId,
+              jobIds: [],
+              status: queueState.currentStatus,
+              start,
+              end: start + EXPORT_JOB_DATA_PAGE_SIZE - 1,
+              includeFailedReason: withFailedReason,
+            };
+
+        return invokeWrapper<unknown[]>(
           "get_jobs_data",
           { ...payload },
           {
@@ -109,9 +136,18 @@ export const useGetJobData = () => {
             errorMessage: "Failed to fetch job data",
             shouldLogResult: false,
           },
-        ),
+        );
+      },
+      getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+        if (isSelectionMode || lastPage.length === 0) return undefined;
+        const nextStart = (Number(lastPageParam) || 0) + EXPORT_JOB_DATA_PAGE_SIZE;
+        if (totalCount > 0) {
+          return nextStart < totalCount ? nextStart : undefined;
+        }
+        return lastPage.length >= EXPORT_JOB_DATA_PAGE_SIZE ? nextStart : undefined;
+      },
       retry: false,
-      enabled: false,
+      enabled: isEnabled() && !!queueState.queueName && !!queueState.connectionId,
     };
   });
 };
@@ -225,38 +261,64 @@ export const useAddJob = () => {
   }));
 };
 
+export type BulkJobMode = "selected" | "filtered" | "all";
+
+function formatFilterSummary(filters: JobFilterType[]): string {
+  return filters
+    .map((f) => {
+      const value = Array.isArray(f.value)
+        ? f.value.join(" - ")
+        : String(f.value);
+      return `${f.type}: "${value}"`;
+    })
+    .join(", ");
+}
+
 export const usePromoteJobs = () => {
   const refetchJobs = useRefetchJobsinQueue();
   const queueState = useQueueState();
 
   return createMutation(() => ({
-    mutationFn: async (isAll: boolean = false) => {
+    mutationFn: async (mode: BulkJobMode = "selected") => {
       const payload: PromoteJobsPayload = {
         queueName: queueState.queueName,
         connectionId: queueState.connectionId,
       };
 
-      const count = isAll ? queueState.jobCounts.delayed : queueState.active.selectedJobIds.length;
+      let message: string;
+      if (mode === "filtered") {
+        if (queueState.searchFilters.length === 0) {
+          throw new Error("Apply at least one filter before promoting filtered jobs");
+        }
+        message = `This action cannot be reverted. Are you sure you want to promote all delayed jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
+      } else {
+        const count =
+          mode === "all"
+            ? queueState.jobCounts.delayed
+            : queueState.active.selectedJobIds.length;
+        message = `This action cannot be reverted. Are you sure want to promote ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
+      }
 
-      let confirmationMesssage = "Are you sure want to promote ";
-      confirmationMesssage += isAll ? "all" : "selected";
-      confirmationMesssage += ` (${count})`;
-      confirmationMesssage += " jobs? ";
-
-      const confirmation = await confirmAction(
-        `This action cannot be reverted. ${confirmationMesssage}`,
-        { title: "Promote", kind: "warning" },
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Promote",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
       queueState.actionInProgress = "PROMOTE";
       try {
-        if (isAll) {
-          return await invokeWrapper("promote_all_jobs", { ...payload });
+        if (mode === "all") {
+          return await invokeWrapper<string>("promote_all_jobs", { ...payload });
+        }
+        if (mode === "filtered") {
+          return await invokeWrapper<string>("promote_filtered_jobs", {
+            ...payload,
+            filters: queueState.searchFilters,
+          });
         }
 
-        return await invokeWrapper("promote_jobs", {
+        return await invokeWrapper<string[]>("promote_jobs", {
           ...payload,
           jobIds: queueState.active.selectedJobIds,
         });
@@ -265,8 +327,10 @@ export const usePromoteJobs = () => {
         throw e;
       }
     },
-    onSuccess: async (_, variables) => {
-      toast.success("Jobs promoted successfully");
+    onSuccess: async (result) => {
+      toast.success(
+        typeof result === "string" ? result : "Jobs promoted successfully",
+      );
       queueState.active.selectedJobIds = [];
       queueState.active.selectedJob = null;
       queueState.active.jobViewSize = 0;
@@ -288,35 +352,50 @@ export const useDeleteJobs = () => {
   const refetchJobs = useRefetchJobsinQueue();
 
   return createMutation(() => ({
-    mutationFn: async (isAll: boolean) => {
+    mutationFn: async (mode: BulkJobMode) => {
       let payload: DeleteJobsPayload = {
         queueName: queueState.queueName,
         connectionId: queueState.connectionId,
         status: queueState.currentStatus,
       };
 
-      let count = isAll
-        ? queueState.jobCounts[queueState.currentStatus]
-        : queueState.active.selectedJobIds.length;
-      let confirmationMesssage = "Are you sure want to delete ";
-      confirmationMesssage += isAll ? "all" : "selected";
-      confirmationMesssage += ` (${count})`;
-      confirmationMesssage += " jobs? ";
+      let message: string;
+      if (mode === "filtered") {
+        if (queueState.searchFilters.length === 0) {
+          throw new Error("Apply at least one filter before deleting filtered jobs");
+        }
+        message = `This action cannot be reverted. Are you sure you want to delete all ${queueState.currentStatus} jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
+      } else {
+        const count =
+          mode === "all"
+            ? queueState.jobCounts[queueState.currentStatus]
+            : queueState.active.selectedJobIds.length;
+        message = `This action cannot be reverted. Are you sure want to delete ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
+      }
 
-      const confirmation = await confirmAction(
-        `This action cannot be reverted. ${confirmationMesssage}`,
-        { title: "Delete job(s)", kind: "warning" },
-        isAll ? `DELETE ALL ${count} JOBS` : undefined,
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Delete job(s)",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
       queueState.actionInProgress = "DELETE";
       try {
-        if (isAll) {
-          return await invokeWrapper("delete_all_jobs", { ...payload });
+        if (mode === "all") {
+          return await invokeWrapper<string>("delete_all_jobs", {
+            ...payload,
+            removeChildren: false,
+          });
         }
-        return await invokeWrapper("delete_jobs", {
+        if (mode === "filtered") {
+          return await invokeWrapper<string>("delete_filtered_jobs", {
+            ...payload,
+            filters: queueState.searchFilters,
+            removeChildren: false,
+          });
+        }
+        return await invokeWrapper<string[]>("delete_jobs", {
           ...payload,
           jobIds: queueState.active.selectedJobIds,
         });
@@ -325,8 +404,10 @@ export const useDeleteJobs = () => {
         throw e;
       }
     },
-    onSuccess: async (_, variables) => {
-      toast.success("Jobs deleted successfully");
+    onSuccess: async (result) => {
+      toast.success(
+        typeof result === "string" ? result : "Jobs deleted successfully",
+      );
       queueState.active.selectedJobIds = [];
       queueState.active.selectedJob = null;
       queueState.active.jobViewSize = 0;
@@ -474,43 +555,52 @@ export const useRetryJob = () => {
 
   return createMutation(() => ({
     mutationFn: async ({
-      isAll,
-      strategy,
+      mode,
       retryJobStatus,
     }: {
-      isAll: boolean;
-      strategy: "ToBack" | "ToFront";
+      mode: BulkJobMode;
       retryJobStatus: JobStatus;
     }) => {
       const payload: RetryJobPayload = {
         queueName: queueState.queueName,
         connectionId: queueState.connectionId,
-        strategy,
         retryJobStatus: retryJobStatus === "completed" ? "completed" : "failed",
       };
 
-      let count = isAll ? queueState.jobCounts[queueState.currentStatus] : queueState.active.selectedJobIds.length;
+      let message: string;
+      if (mode === "filtered") {
+        if (queueState.searchFilters.length === 0) {
+          throw new Error("Apply at least one filter before retrying filtered jobs");
+        }
+        message = `This action cannot be reverted. Are you sure you want to retry all ${payload.retryJobStatus} jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
+      } else {
+        const count =
+          mode === "all"
+            ? queueState.jobCounts[queueState.currentStatus]
+            : queueState.active.selectedJobIds.length;
+        message = `This action cannot be reverted. Are you sure want to retry ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
+      }
 
-      let confirmationMesssage = "Are you sure want to retry ";
-      confirmationMesssage += isAll ? "all" : "selected";
-      confirmationMesssage += ` (${count})`;
-      confirmationMesssage += " jobs? ";
-
-      const confirmation = await confirmAction(
-        `This action cannot be reverted. ${confirmationMesssage}`,
-        { title: "Retry", kind: "warning" },
-        isAll ? `RETRY ALL ${count} JOBS` : undefined,
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Retry",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
       queueState.actionInProgress = "RETRY";
 
       try {
-        if (isAll) {
-          return await invokeWrapper("retry_all_failed_jobs", { ...payload });
+        if (mode === "all") {
+          return await invokeWrapper<string>("retry_all_failed_jobs", { ...payload });
         }
-        return await invokeWrapper(
+        if (mode === "filtered") {
+          return await invokeWrapper<string>("retry_filtered_jobs", {
+            ...payload,
+            filters: queueState.searchFilters,
+          });
+        }
+        return await invokeWrapper<string[]>(
           "retry_failed_jobs",
           {
             ...payload,
@@ -522,8 +612,10 @@ export const useRetryJob = () => {
         throw e;
       }
     },
-    onSuccess: async () => {
-      toast.success("Job(s) retried successfully");
+    onSuccess: async (result) => {
+      toast.success(
+        typeof result === "string" ? result : "Job(s) retried successfully",
+      );
       queueState.active.selectedJobIds = [];
       queueState.active.selectedJob = null;
       queueState.active.jobViewSize = 0;

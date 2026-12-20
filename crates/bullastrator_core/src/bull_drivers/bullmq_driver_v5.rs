@@ -10,7 +10,7 @@ use crate::bull_drivers::driver_registry::BullmqDriver;
 use crate::models::job::{JobOptions, JobStatus};
 use crate::scripts::script_path::v5::{
     ADD_DELAYED_JOB_SCRIPT, ADD_JOB_SCRIPT, ADD_PRIORITIZED_JOB_SCRIPT, CLEAN_QUEUE_SCRIPT,
-    GET_ALL_QUEUES, GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT,
+    GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT,
     PAUSE_QUEUE_SCRIPT, PROMOTE_JOB_SCRIPT, REMOVE_JOB_SCRIPT, REPROCESS_JOB_SCRIPT,
     SEARCH_JOB_SCRIPT, UPDATE_JOB_DATA_SCRIPT,
 };
@@ -20,10 +20,6 @@ pub struct BullmqV5Driver;
 impl BullmqDriver for BullmqV5Driver {
     fn version(&self) -> &str {
         "5.x"
-    }
-
-    fn get_queues(&self) -> &'static str {
-        GET_ALL_QUEUES
     }
 
     fn add_job_args(
@@ -175,7 +171,7 @@ impl BullmqDriver for BullmqV5Driver {
     ) -> (
         &'static str,
         Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>,
-        Box<dyn Fn(&str, bool) -> Vec<String> + Send + Sync>, // Args generator
+        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>,       // Args generator
     ) {
         (
             REPROCESS_JOB_SCRIPT,
@@ -192,15 +188,10 @@ impl BullmqDriver for BullmqV5Driver {
                     format!("{}marker", p),     // KEYS[8]
                 ]
             }),
-            Box::new(|job_id, to_front| {
+            Box::new(|job_id| {
                 vec![
-                    job_id.to_string(), // ARGV[1] Job ID
-                    if to_front {
-                        // ARGV[2] LPUSH for LIFO, RPUSH for FIFO
-                        "LPUSH".to_string()
-                    } else {
-                        "RPUSH".to_string()
-                    },
+                    job_id.to_string(),         // ARGV[1] Job ID
+                    "LPUSH".to_string(),        // ARGV[2] Default FIFO push
                     "failedReason".to_string(), // ARGV[3]
                     "failed".to_string(),       // ARGV[4]
                     "0".to_string(),            // ARGV[5]
@@ -215,7 +206,7 @@ impl BullmqDriver for BullmqV5Driver {
     ) -> (
         &'static str,                                               // Script to reprocess a job
         Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>, // Key generator
-        Box<dyn Fn(&str, bool) -> Vec<String> + Send + Sync>,       // Args generator
+        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>,             // Args generator
     ) {
         (
             REPROCESS_JOB_SCRIPT,
@@ -232,15 +223,10 @@ impl BullmqDriver for BullmqV5Driver {
                     format!("{}marker", p),     // KEYS[8]
                 ]
             }),
-            Box::new(|job_id, to_front| {
+            Box::new(|job_id| {
                 vec![
-                    job_id.to_string(), // ARGV[1] Job ID
-                    if to_front {
-                        // ARGV[2] LPUSH for LIFO, RPUSH for FIFO
-                        "LPUSH".to_string()
-                    } else {
-                        "RPUSH".to_string()
-                    },
+                    job_id.to_string(),        // ARGV[1] Job ID
+                    "LPUSH".to_string(),       // ARGV[2] Default FIFO push
                     "returnvalue".to_string(), // ARGV[3]
                     "completed".to_string(),   // ARGV[4]
                     "0".to_string(),           // ARGV[5]

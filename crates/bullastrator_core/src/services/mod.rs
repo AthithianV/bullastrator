@@ -1,3 +1,4 @@
+pub mod audit_log;
 pub mod connection;
 pub mod folder;
 pub mod job;

@@ -24,7 +24,7 @@
         useToggleQueueInFolder,
     } from "../hooks/folder.hooks.svelte";
     import QueueJobCount from "./QueueJobCount.svelte";
-    import { Search, X } from "@lucide/svelte";
+    import { LoaderCircle, Search, X } from "@lucide/svelte";
     import Button from "shared/components/ui/button/button.svelte";
     import type { FolderTabParams } from "../interface/folder.types";
     import InfiniteScanLoader from "shared/components/loaders/InfiniteScanLoader.svelte";
@@ -32,6 +32,7 @@
     import { useFolderShortcuts } from "../hooks/folder.shortcuts.svelte";
     import { useGetSession } from "$lib/features/user/hooks/user.hooks";
     import { runtime } from "shared/runtime";
+    import { queueStore } from "queue/store/queueStore.svelte";
 
     const {
         tabParams,
@@ -53,15 +54,14 @@
             (conn) => conn.id === folderState.connectionId,
         ),
     );
-    const canEdit = $derived(
-        !runtime.isWeb ||
-            session.data?.role === "GLOBAL_ADMIN" ||
-            (currentConnection !== undefined &&
-                currentConnection.role !== "VIEWER"),
-    );
-
     const isAllQueuesFolder = $derived(
         folderState.tabId === folderState.connectionId,
+    );
+    const isConnectionSyncing = $derived(
+        queueStore.isConnectionSyncing(
+            folderState.connectionId,
+            Boolean(currentConnection?.isSyncing),
+        ),
     );
     let folderSearchKeyword = $state("");
     let sidebarSearchKeyword = $state("");
@@ -72,6 +72,14 @@
     const queuesQuery = useGetAllQueuesByConnection(folderState.connectionId);
     const folderQueueQuery = useGetQueuesOfFolder();
     const folderQuery = useGetFolderById();
+
+    const canEdit = $derived(
+        !isAllQueuesFolder &&
+            (!runtime.isWeb ||
+                session.data?.role === "GLOBAL_ADMIN" ||
+                folderQuery.data?.role === "ADMIN" ||
+                folderQuery.data?.role === "EDITOR"),
+    );
 
     const { mutateAsync: reorderFolderQueues } = useReorderFolderQueues();
 
@@ -206,18 +214,37 @@
                     </Button>
                 </div>
             {/if}
-            <InfiniteScanLoader loading={folderQueueQuery.isFetching} />
+            <InfiniteScanLoader
+                loading={folderQueueQuery.isFetching ||
+                    (isAllQueuesFolder && isConnectionSyncing)}
+            />
             <Scroll.ScrollArea class="h-full @container">
                 <div class="flex flex-col gap-4">
                     <div class="flex flex-col gap-2">
-                        {#if !folderQueueQuery.data || folderQueueQuery.data?.length === 0}
-                            <p
-                                class="text-sm text-muted-foreground/50 italic mx-auto"
+                        {#if isAllQueuesFolder && isConnectionSyncing}
+                            <div
+                                class="flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
                             >
-                                {isAllQueuesFolder
-                                    ? "No queues found."
-                                    : "No queues added yet."}
-                            </p>
+                                <LoaderCircle
+                                    class="h-3.5 w-3.5 shrink-0 animate-spin text-primary"
+                                />
+                                <span>
+                                    Scanning Redis for queues… {folderQueueQuery
+                                        .data?.length ?? 0} found so far. You can
+                                    switch tabs while this runs.
+                                </span>
+                            </div>
+                        {/if}
+                        {#if !folderQueueQuery.data || folderQueueQuery.data?.length === 0}
+                            {#if !(isAllQueuesFolder && isConnectionSyncing)}
+                                <p
+                                    class="text-sm text-muted-foreground/50 italic mx-auto"
+                                >
+                                    {isAllQueuesFolder
+                                        ? "No queues found."
+                                        : "No queues added yet."}
+                                </p>
+                            {/if}
                         {/if}
                         <ul
                             data-folder-queue-grid

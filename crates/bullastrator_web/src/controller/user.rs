@@ -9,6 +9,7 @@ use axum_extra::extract::{
 };
 use bullastrator_core::{
     models::user::{AuthResponse, LoginRequest, RegisterRequest},
+    services::audit_log::AuditEvent,
     state::AppState,
 };
 
@@ -18,6 +19,23 @@ pub(crate) async fn register(
     Json(request): Json<RegisterRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.register(request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &response.user.id,
+            user_email: Some(&response.user.email),
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.register",
+            resource_type: "user",
+            resource_id: Some(&response.user.id),
+            summary: format!("Registered user {}", response.user.email),
+            metadata: Some(serde_json::json!({ "role": response.user.role })),
+            source: "web",
+        })
+        .await;
     let cookie = session_cookie(&response.token, state.settings.secure_cookies);
     Ok((jar.add(cookie), Json(response)))
 }
@@ -28,6 +46,23 @@ pub(crate) async fn login(
     Json(request): Json<LoginRequest>,
 ) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
     let response = state.users.login(request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &response.user.id,
+            user_email: Some(&response.user.email),
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.login",
+            resource_type: "user",
+            resource_id: Some(&response.user.id),
+            summary: format!("Signed in {}", response.user.email),
+            metadata: None,
+            source: "web",
+        })
+        .await;
     let cookie = session_cookie(&response.token, state.settings.secure_cookies);
     Ok((jar.add(cookie), Json(response)))
 }
@@ -68,10 +103,49 @@ pub(crate) async fn session(
     Json(user)
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateGlobalRoleRequest {
+    pub role: String,
+}
+
 pub(crate) async fn list_users(
     State(state): State<AppState>,
 ) -> ApiResult<Json<Vec<bullastrator_storage::models::User>>> {
     Ok(Json(state.users.list_all_users().await?))
+}
+
+pub(crate) async fn update_user_global_role(
+    State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::Extension<AuthenticatedUser>,
+    Path(target_user_id): Path<String>,
+    Json(request): Json<UpdateGlobalRoleRequest>,
+) -> ApiResult<Json<bullastrator_storage::models::User>> {
+    let updated = state
+        .users
+        .update_global_role(&actor.id, &target_user_id, &request.role)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.role_update",
+            resource_type: "user",
+            resource_id: Some(&updated.id),
+            summary: format!("Set {} global role to {}", updated.email, updated.role),
+            metadata: Some(serde_json::json!({
+                "targetEmail": updated.email,
+                "role": updated.role,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(updated))
 }
 
 pub(crate) async fn list_roles(
@@ -157,10 +231,14 @@ pub(crate) async fn role_options(
         .get("search")
         .map(String::as_str)
         .filter(|value| !value.trim().is_empty());
+    let connection_id = query
+        .get("connectionId")
+        .map(String::as_str)
+        .filter(|value| !value.trim().is_empty());
     Ok(Json(
         state
             .roles
-            .options(entity_type, user_id, search, offset, limit)
+            .options(entity_type, user_id, search, connection_id, offset, limit)
             .await?,
     ))
 }

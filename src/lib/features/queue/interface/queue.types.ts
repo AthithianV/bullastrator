@@ -7,6 +7,8 @@ export interface ConnectionWithQueue {
   color: string;
   isSyncing?: boolean;
   role?: "ADMIN" | "EDITOR" | "VIEWER";
+  folderScope?: "SELECTED" | "ALL";
+  queueScope?: "SELECTED" | "ALL";
   queues: ReadQueueModel[];
 }
 
@@ -14,6 +16,7 @@ export interface ReadQueueModel {
   id: string;
   connectionId: string;
   queueName: string;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
 }
 
 export interface CreateQueueModel {
@@ -74,6 +77,62 @@ export interface QueueDetails {
   isPaused: boolean;
   version: string;
   prefix: string;
+  activeWorkers?: number;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
+}
+
+export interface QueueWorker {
+  id: string;
+  addr: string;
+  ip: string;
+  port: string;
+  ageSecs: number;
+  idleSecs: number;
+  cmd: string;
+  flags: string;
+  db: number;
+  rawName: string;
+  workerName?: string | null;
+}
+
+export interface MetricSeries {
+  totalCount: number;
+  availablePoints: number;
+  prevTs: number;
+  prevCount: number;
+  data: number[];
+  windowTotal: number;
+  avgPerMin: number;
+  peakPerMin: number;
+}
+
+export interface TimingStats {
+  sampleCount: number;
+  avgMs: number;
+  minMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+}
+
+export interface JobTimingPoint {
+  id: string;
+  status: "completed" | "failed";
+  finishedOn: number;
+  responseMs: number;
+  processMs: number;
+}
+
+export interface QueueMetrics {
+  queueName: string;
+  rangeMinutes: number;
+  metricsEnabled: boolean;
+  completed: MetricSeries;
+  failed: MetricSeries;
+  errorRatePct: number;
+  responseTime: TimingStats;
+  processTime: TimingStats;
+  recentTimings: JobTimingPoint[];
 }
 
 export interface ReadQueueWithCounts extends ReadQueueModel {

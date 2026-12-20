@@ -8,6 +8,7 @@ const MIN_WINDOW_HEIGHT: f64 = 600.0;
 
 pub mod commands;
 
+pub use commands::audit_log_command::*;
 pub use commands::connection_command::*;
 pub use commands::folder_command::*;
 pub use commands::job_command::*;
@@ -147,6 +148,8 @@ pub fn run() {
             get_all_queues_by_workspace,
             pause_queue,
             get_queue_details,
+            get_queue_workers,
+            get_queue_metrics,
             // Tabs Commands
             create_tab,
             update_tab,
@@ -164,10 +167,13 @@ pub fn run() {
             update_job_data,
             retry_failed_jobs,
             retry_all_failed_jobs,
+            retry_filtered_jobs,
             promote_jobs,
             promote_all_jobs,
+            promote_filtered_jobs,
             delete_jobs,
             delete_all_jobs,
+            delete_filtered_jobs,
             get_jobs_by_id,
             get_job_logs,
             // Folder Commands
@@ -183,6 +189,9 @@ pub fn run() {
             // Settings Commands
             set_app_zoom,
             show_main_window,
+            // Audit Log Commands
+            get_audit_logs,
+            clear_audit_logs,
         ])
         .run(tauri::generate_context!())
     {

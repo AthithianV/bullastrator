@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
@@ -86,7 +86,8 @@ impl UserRepository {
         Ok(sqlx::query_as::<_, User>(
             r#"
                     SELECT
-                        id, name, email, role, password_hash, image, created_at, updated_at
+                        id, name, email, role, password_hash, image, created_at, updated_at,
+                        (id = (SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1)) AS is_first_user
                     FROM
                         users
                     WHERE
@@ -98,11 +99,29 @@ impl UserRepository {
         .await?)
     }
 
+    pub async fn find_by_id(&self, id: &str) -> Result<Option<User>> {
+        Ok(sqlx::query_as::<_, User>(
+            r#"
+                    SELECT
+                        id, name, email, role, password_hash, image, created_at, updated_at,
+                        (id = (SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1)) AS is_first_user
+                    FROM
+                        users
+                    WHERE
+                        id = ?
+                "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub async fn list_all(&self) -> Result<Vec<User>> {
         Ok(sqlx::query_as::<_, User>(
             r#"
                 SELECT
-                    id, name, email, role, password_hash, image, created_at, updated_at
+                    id, name, email, role, password_hash, image, created_at, updated_at,
+                    (id = (SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1)) AS is_first_user
                 FROM users
                 ORDER BY name COLLATE NOCASE, email COLLATE NOCASE
             "#,
@@ -118,6 +137,52 @@ impl UserRepository {
         .bind(user_id)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    pub async fn update_role(&self, user_id: &str, role: &str) -> Result<User> {
+        let normalized = role.trim().to_ascii_uppercase();
+        if !matches!(normalized.as_str(), "USER" | "GLOBAL_ADMIN") {
+            bail!("Unsupported global user role: {role}");
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let current_role: Option<String> =
+            sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
+                .bind(user_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let current_role = current_role.context("User was not found")?;
+
+        if current_role == "GLOBAL_ADMIN" && normalized == "USER" {
+            let first_user_id: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1",
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if first_user_id.as_deref() == Some(user_id) {
+                bail!("Cannot remove Global Admin access from the first user");
+            }
+
+            let admin_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'GLOBAL_ADMIN'")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if admin_count <= 1 {
+                bail!("Cannot remove the last Global Admin");
+            }
+        }
+
+        sqlx::query("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
+            .bind(&normalized)
+            .bind(Utc::now().naive_utc())
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        self.find_by_id(user_id)
+            .await?
+            .context("Updated user was not found")
     }
 
     pub async fn create_session(&self, session: &Session) -> Result<()> {

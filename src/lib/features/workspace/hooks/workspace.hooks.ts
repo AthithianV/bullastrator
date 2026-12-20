@@ -62,7 +62,10 @@ export const useCreateWorkspace = () => {
   return createMutation(() => ({
     mutationFn: (data: CreateWorkspaceModel) =>
       invokeWrapper<ReadWorkspaceModel>("create_workspace", { data }),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      queryClient.setQueryData<ReadWorkspaceModel[]>(WORKSPACE_QUERY_KEY, (old) =>
+        old ? (old.some((ws) => ws.id === created.id) ? old : [...old, created]) : [created],
+      );
       queryClient.invalidateQueries({ queryKey: WORKSPACE_QUERY_KEY });
       toast.success("Workspace created successfully");
     },
@@ -102,9 +105,10 @@ export const useSetActiveWorkspace = () => {
 
   return createMutation(() => ({
     mutationFn: (workspaceId: string) =>
-      invokeWrapper<string>("set_active_workspace", { workspaceId }),
-    onSuccess: (_msg) => {
+      invokeWrapper<ReadWorkspaceModel>("set_active_workspace", { workspaceId }),
+    onSuccess: (workspace) => {
       queryClient.cancelQueries();
+      queryClient.setQueryData([...WORKSPACE_QUERY_KEY, "active_workspace"], workspace);
       queryClient.invalidateQueries();
     },
     onError: (err: string) => {
@@ -131,6 +135,11 @@ export const useDeleteWorkspace = () => {
   return createMutation(() => ({
     mutationFn: (id: string) => invokeWrapper<string>("delete_workspace", { id }),
     onSuccess: (_msg, deletedId) => {
+      const previousActive = queryClient.getQueryData<ReadWorkspaceModel | null>([
+        ...WORKSPACE_QUERY_KEY,
+        "active_workspace",
+      ]);
+
       // Optimistic update: remove from list
       queryClient.setQueryData<ReadWorkspaceModel[]>(WORKSPACE_QUERY_KEY, (old) =>
         old ? old.filter((ws) => ws.id !== deletedId) : [],
@@ -138,6 +147,13 @@ export const useDeleteWorkspace = () => {
       queryClient.removeQueries({
         queryKey: [...WORKSPACE_QUERY_KEY, deletedId],
       });
+
+      if (previousActive?.id === deletedId) {
+        queryClient.cancelQueries();
+        queryClient.invalidateQueries();
+      } else {
+        queryClient.invalidateQueries({ queryKey: WORKSPACE_QUERY_KEY });
+      }
       toast.success("Workspace deleted");
     },
     onError: (err: string) => {

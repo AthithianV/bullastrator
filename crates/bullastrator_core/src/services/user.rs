@@ -124,6 +124,18 @@ impl UserService {
     pub async fn is_global_admin(&self, user_id: &str) -> Result<bool> {
         self.repository.is_global_admin(user_id).await
     }
+
+    pub async fn update_global_role(
+        &self,
+        actor_user_id: &str,
+        target_user_id: &str,
+        role: &str,
+    ) -> Result<User> {
+        if !self.is_global_admin(actor_user_id).await? {
+            bail!("Global Admin role required");
+        }
+        self.repository.update_role(target_user_id, role).await
+    }
 }
 
 fn normalize_email(email: &str) -> Result<String> {

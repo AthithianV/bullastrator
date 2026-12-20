@@ -3,19 +3,14 @@ import { get, writable } from "svelte/store";
 export type ConfirmationRequest = {
   message: string;
   title: string;
-  requiredText?: string;
   resolve: (confirmed: boolean) => void;
 };
 
 export const confirmationRequest = writable<ConfirmationRequest | null>(null);
 
-function requestWebConfirmation(
-  message: string,
-  title: string,
-  requiredText?: string,
-) {
+function requestWebConfirmation(message: string, title: string) {
   return new Promise<boolean>((resolve) => {
-    confirmationRequest.set({ message, title, requiredText, resolve });
+    confirmationRequest.set({ message, title, resolve });
   });
 }
 
@@ -30,7 +25,6 @@ export function confirmAction(
   options: { title: string; kind?: "warning" | "info" } = {
     title: "Confirm action",
   },
-  requiredText?: string,
 ) {
-  return requestWebConfirmation(message, options.title, requiredText);
+  return requestWebConfirmation(message, options.title);
 }

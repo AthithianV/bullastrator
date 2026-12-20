@@ -4,9 +4,15 @@ import {
     useQueryClient,
 } from "@tanstack/svelte-query";
 import { invokeWrapper } from "shared/helpers/invokeWrapper";
-import type { Paginated, RoleEntityOption, UserRole } from "../interface";
+import type {
+    AccessScope,
+    Paginated,
+    RoleEntityOption,
+    RoleEntityType,
+    UserRole,
+} from "../interface";
 
-export type RoleEntityType = UserRole["entityType"];
+export type { RoleEntityType };
 export const USER_ROLES_QUERY_KEY = ["user-roles"];
 export const ROLE_OPTIONS_QUERY_KEY = ["role-options"];
 
@@ -36,16 +42,24 @@ export const useGetRoleOptions = (
     entityType: () => RoleEntityType,
     userId: () => string | null,
     search: () => string = () => "",
+    connectionId: () => string = () => "",
     enabled: () => boolean = () => true,
 ) =>
     createInfiniteQuery<Paginated<RoleEntityOption>>(() => ({
-        queryKey: [...ROLE_OPTIONS_QUERY_KEY, entityType(), userId(), search()],
+        queryKey: [
+            ...ROLE_OPTIONS_QUERY_KEY,
+            entityType(),
+            userId(),
+            search(),
+            connectionId(),
+        ],
         initialPageParam: 0,
         queryFn: ({ pageParam }) =>
             invokeWrapper<Paginated<RoleEntityOption>>("get_role_options", {
                 entityType: entityType(),
                 userId: userId(),
                 search: search(),
+                connectionId: connectionId() || undefined,
                 offset: pageParam,
                 limit: 50,
             }),
@@ -58,8 +72,14 @@ export const useCreateUserRole = (userId: () => string | null) => {
     const queryClient = useQueryClient();
 
     return createMutation(() => ({
-        mutationFn: (data: object) =>
-            invokeWrapper<UserRole>("create_user_role", { data }),
+        mutationFn: (data: {
+            userId: string;
+            entityType: RoleEntityType;
+            entityId: string;
+            role: string;
+            folderScope?: AccessScope;
+            queueScope?: AccessScope;
+        }) => invokeWrapper<UserRole>("create_user_role", { data }),
         onSuccess: () => {
             queryClient.invalidateQueries({
                 queryKey: [...USER_ROLES_QUERY_KEY, userId()],
@@ -87,10 +107,20 @@ export const useUpdateUserRole = (userId: () => string | null) => {
     const queryClient = useQueryClient();
 
     return createMutation(() => ({
-        mutationFn: ({ id, role }: { id: string; role: string }) =>
+        mutationFn: ({
+            id,
+            role,
+            folderScope,
+            queueScope,
+        }: {
+            id: string;
+            role: string;
+            folderScope?: AccessScope;
+            queueScope?: AccessScope;
+        }) =>
             invokeWrapper<UserRole>("update_user_role", {
                 id,
-                data: { role },
+                data: { role, folderScope, queueScope },
             }),
         onSuccess: () => {
             queryClient.invalidateQueries({

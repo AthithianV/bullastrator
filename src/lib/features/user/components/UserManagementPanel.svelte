@@ -1,13 +1,18 @@
 <script lang="ts">
-    import { UserRound, Users, X } from "@lucide/svelte";
+    import { ShieldCheck, UserRound, Users } from "@lucide/svelte";
     import * as Avatar from "shared/components/ui/avatar";
     import * as Resizable from "shared/components/ui/resizable";
     import Separator from "shared/components/ui/separator/separator.svelte";
     import Button from "components/ui/button/button.svelte";
     import DialogWrapper from "components/wrapper/DialogWrapper.svelte";
-    import { useGetAllUsers } from "../hooks/user.hooks";
+    import {
+        useGetAllUsers,
+        useGetSession,
+        useUpdateUserGlobalRole,
+    } from "../hooks/user.hooks";
 
     import { cn } from "shared/utils";
+    import { Badge } from "shared/components/ui/badge";
     import RoleManagement from "./RoleManagement.svelte";
 
     let open = $state(false),
@@ -29,6 +34,23 @@
     const selectedUser = $derived(
         users.find((user) => user.id === selectedUserId) ?? null,
     );
+    const sessionQuery = useGetSession();
+    const updateGlobalRole = useUpdateUserGlobalRole();
+    const isActorGlobalAdmin = $derived(
+        sessionQuery.data?.role === "GLOBAL_ADMIN",
+    );
+    const isSelectedGlobalAdmin = $derived(
+        selectedUser?.role === "GLOBAL_ADMIN",
+    );
+
+    function toggleGlobalAdmin() {
+        if (!selectedUser || !isActorGlobalAdmin) return;
+        if (isSelectedGlobalAdmin && selectedUser.isFirstUser) return;
+        updateGlobalRole.mutate({
+            userId: selectedUser.id,
+            role: isSelectedGlobalAdmin ? "USER" : "GLOBAL_ADMIN",
+        });
+    }
 </script>
 
 <DialogWrapper
@@ -85,11 +107,20 @@
                                 {user.name.slice(0, 1)}
                             </Avatar.Fallback>
                         </Avatar.Root>
-                        <span class="min-w-0">
+                        <span class="min-w-0 flex-1 overflow-hidden">
                             <span
-                                class="block truncate text-sm font-medium dark:text-white text-gray-900"
+                                class="flex min-w-0 items-center gap-1.5 text-sm font-medium dark:text-white text-gray-900"
                             >
-                                {user.name}
+                                <span class="truncate">{user.name}</span>
+                                {#if user.role === "GLOBAL_ADMIN"}
+                                    <Badge
+                                        variant="secondary"
+                                        class="shrink-0 gap-1 border-primary/25 bg-primary/15 px-1.5 py-0 text-[10px] font-semibold text-primary"
+                                    >
+                                        <ShieldCheck class="size-3" />
+                                        Global Admin
+                                    </Badge>
+                                {/if}
                             </span>
                             <span
                                 class="block truncate text-xs text-muted-foreground"
@@ -108,19 +139,49 @@
             >
                 {#if selectedUser}
                     <div class="flex items-center gap-3 px-6 py-5">
-                        <Avatar.Root class="size-11">
+                        <Avatar.Root class="size-11 shrink-0">
                             <Avatar.Fallback>
                                 {selectedUser.name.slice(0, 1)}
                             </Avatar.Fallback>
                         </Avatar.Root>
-                        <div>
-                            <h2 class="font-semibold">
-                                {selectedUser.name}
-                            </h2>
-                            <p class="text-sm text-muted-foreground">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <h2 class="truncate font-semibold">
+                                    {selectedUser.name}
+                                </h2>
+                                {#if isSelectedGlobalAdmin}
+                                    <Badge
+                                        variant="secondary"
+                                        title={selectedUser.isFirstUser
+                                            ? "First user (Global Admin cannot be removed)"
+                                            : undefined}
+                                        class="shrink-0 gap-1 border-primary/25 bg-primary/15 text-primary"
+                                    >
+                                        <ShieldCheck class="size-3.5" />
+                                        Global Admin
+                                    </Badge>
+                                {/if}
+                            </div>
+                            <p class="truncate text-sm text-muted-foreground">
                                 {selectedUser.email}
                             </p>
                         </div>
+                        {#if isActorGlobalAdmin && !(isSelectedGlobalAdmin && selectedUser.isFirstUser)}
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={isSelectedGlobalAdmin
+                                    ? "outline"
+                                    : "default"}
+                                class="shrink-0"
+                                disabled={updateGlobalRole.isPending}
+                                onclick={toggleGlobalAdmin}
+                            >
+                                {isSelectedGlobalAdmin
+                                    ? "Remove Global Admin"
+                                    : "Make Global Admin"}
+                            </Button>
+                        {/if}
                     </div>
                     <Separator />
 

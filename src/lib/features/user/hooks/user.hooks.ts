@@ -23,6 +23,39 @@ export const useGetAllUsers = (enabled: () => boolean = () => true) => {
   }));
 };
 
+export const useUpdateUserGlobalRole = () => {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: ({
+      userId,
+      role,
+    }: {
+      userId: string;
+      role: "USER" | "GLOBAL_ADMIN";
+    }) =>
+      invokeWrapper<User>("update_user_global_role", {
+        userId,
+        role,
+      }),
+    onSuccess: (updatedUser) => {
+      queryClient.setQueryData<User[]>(USERS_QUERY_KEY, (oldUsers) =>
+        oldUsers?.map((user) =>
+          user.id === updatedUser.id ? updatedUser : user,
+        ),
+      );
+      queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      toast.success(
+        updatedUser.role === "GLOBAL_ADMIN"
+          ? `${updatedUser.name} is now a Global Admin`
+          : `Removed Global Admin role from ${updatedUser.name}`,
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  }));
+};
+
 export const useGetSession = () => {
   return createQuery(() => ({
     queryKey: SESSION_QUERY_KEY,

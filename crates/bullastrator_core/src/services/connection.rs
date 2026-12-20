@@ -1,18 +1,125 @@
 use anyhow::{Context, Result, bail};
 use semver::Version;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::timeout;
 
 use bullastrator_storage::{
     models::{
-        Connection, ConnectionDetails, ConnectionRole, ConnectionWithQueues, CreateConnection,
-        UpdateConnection, WorkspacePermissionError, WorkspaceRole,
-        connection::InsecureConnectionCredentials,
+        AccessScope, Connection, ConnectionAccess, ConnectionDetails, ConnectionRole,
+        ConnectionWithQueues, CreateConnection, UpdateConnection, WorkspacePermissionError,
+        WorkspaceRole, connection::InsecureConnectionCredentials,
     },
     repositories::ConnectionRepository,
 };
+
+pub fn resolve_folder_role(
+    access: ConnectionAccess,
+    explicit_folder_role: Option<ConnectionRole>,
+) -> Option<ConnectionRole> {
+    if let Some(role) = explicit_folder_role {
+        return Some(role);
+    }
+    if access.folder_scope == AccessScope::ALL {
+        return Some(access.role);
+    }
+    None
+}
+
+pub fn resolve_queue_role(
+    access: ConnectionAccess,
+    explicit_queue_role: Option<ConnectionRole>,
+    containing_folder_roles: &[ConnectionRole],
+    in_any_custom_folder: bool,
+) -> Option<ConnectionRole> {
+    if let Some(role) = explicit_queue_role {
+        return Some(role);
+    }
+    if let Some(max_folder_role) = containing_folder_roles
+        .iter()
+        .copied()
+        .max_by_key(|role| role.level())
+    {
+        return Some(max_folder_role);
+    }
+    if access.queue_scope == AccessScope::ALL
+        || (access.folder_scope == AccessScope::ALL && in_any_custom_folder)
+    {
+        return Some(access.role);
+    }
+    None
+}
+
+#[derive(Debug, Clone)]
+pub struct EffectiveConnectionAccess {
+    pub is_admin: bool,
+    pub access: Option<ConnectionAccess>,
+    pub folder_roles: HashMap<String, ConnectionRole>,
+    pub queue_roles: HashMap<String, ConnectionRole>,
+    pub queue_folders: HashMap<String, Vec<String>>,
+}
+
+impl EffectiveConnectionAccess {
+    pub fn folder_role(&self, folder_id: &str, connection_id: &str) -> Option<ConnectionRole> {
+        if self.is_admin {
+            return Some(ConnectionRole::EDITOR);
+        }
+        let access = self.access?;
+        if folder_id == connection_id {
+            return Some(ConnectionRole::VIEWER);
+        }
+        resolve_folder_role(access, self.folder_roles.get(folder_id).copied())
+    }
+
+    pub fn folder_role_label(&self, folder_id: &str, connection_id: &str) -> Option<String> {
+        if self.is_admin {
+            return Some("ADMIN".to_string());
+        }
+        self.folder_role(folder_id, connection_id)
+            .map(|r| r.to_string())
+    }
+
+    pub fn queue_role(&self, queue_id: &str) -> Option<ConnectionRole> {
+        if self.is_admin {
+            return Some(ConnectionRole::EDITOR);
+        }
+        let access = self.access?;
+        let explicit_queue = self.queue_roles.get(queue_id).copied();
+        let containing = self
+            .queue_folders
+            .get(queue_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let containing_roles: Vec<ConnectionRole> = containing
+            .iter()
+            .filter_map(|folder_id| self.folder_roles.get(folder_id).copied())
+            .collect();
+        resolve_queue_role(
+            access,
+            explicit_queue,
+            &containing_roles,
+            !containing.is_empty(),
+        )
+    }
+
+    pub fn queue_role_label(&self, queue_id: &str) -> Option<String> {
+        if self.is_admin {
+            return Some("ADMIN".to_string());
+        }
+        self.queue_role(queue_id).map(|r| r.to_string())
+    }
+
+    pub fn can_manage_folders(&self) -> bool {
+        self.is_admin
+            || matches!(
+                self.access,
+                Some(access)
+                    if access.role == ConnectionRole::EDITOR
+                        && access.folder_scope == AccessScope::ALL
+            )
+    }
+}
 
 use crate::{
     error::BullastratorError, services::workspace::WorkspaceService,
@@ -150,6 +257,157 @@ impl ConnectionService {
         Ok(connection)
     }
 
+    pub async fn load_effective_access(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<EffectiveConnectionAccess> {
+        let (workspace_id, _) = self
+            .connection_in_active_workspace(connection_id, user_id)
+            .await?;
+
+        if self.workspaces.is_global_admin(user_id).await? {
+            return Ok(EffectiveConnectionAccess {
+                is_admin: true,
+                access: None,
+                folder_roles: HashMap::new(),
+                queue_roles: HashMap::new(),
+                queue_folders: HashMap::new(),
+            });
+        }
+
+        let workspace_role = self
+            .workspaces
+            .get_user_role(&workspace_id, user_id)
+            .await?
+            .ok_or(WorkspacePermissionError::NotMember)?;
+
+        if workspace_role == WorkspaceRole::ADMIN {
+            return Ok(EffectiveConnectionAccess {
+                is_admin: true,
+                access: None,
+                folder_roles: HashMap::new(),
+                queue_roles: HashMap::new(),
+                queue_folders: HashMap::new(),
+            });
+        }
+
+        let access = self
+            .repository
+            .get_user_access(connection_id, user_id)
+            .await?
+            .ok_or(WorkspacePermissionError::NoConnectionAccess)?;
+
+        let folder_roles = self
+            .repository
+            .get_user_folder_roles(connection_id, user_id)
+            .await?;
+        let queue_roles = self
+            .repository
+            .get_user_queue_roles(connection_id, user_id)
+            .await?;
+        let memberships = self
+            .repository
+            .get_folder_queue_memberships(connection_id)
+            .await?;
+        let mut queue_folders: HashMap<String, Vec<String>> = HashMap::new();
+        for (folder_id, queue_id) in memberships {
+            queue_folders.entry(queue_id).or_default().push(folder_id);
+        }
+
+        Ok(EffectiveConnectionAccess {
+            is_admin: false,
+            access: Some(access),
+            folder_roles,
+            queue_roles,
+            queue_folders,
+        })
+    }
+
+    pub async fn authorize_folder(
+        &self,
+        folder_id: &str,
+        connection_id: &str,
+        user_id: &str,
+        required_role: ConnectionRole,
+    ) -> Result<String> {
+        let effective = self.load_effective_access(connection_id, user_id).await?;
+        if effective.is_admin {
+            return Ok("ADMIN".to_string());
+        }
+        let actual = effective
+            .folder_role(folder_id, connection_id)
+            .ok_or(WorkspacePermissionError::NoFolderAccess)?;
+        if actual.level() < required_role.level() {
+            return Err(WorkspacePermissionError::InsufficientRole {
+                required: required_role.to_string(),
+                actual: actual.to_string(),
+            }
+            .into());
+        }
+        Ok(actual.to_string())
+    }
+
+    pub async fn authorize_folder_management(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+    ) -> Result<()> {
+        let effective = self.load_effective_access(connection_id, user_id).await?;
+        if effective.can_manage_folders() {
+            return Ok(());
+        }
+        let actual = effective
+            .access
+            .map(|a| a.role.to_string())
+            .unwrap_or_else(|| "NONE".to_string());
+        Err(WorkspacePermissionError::InsufficientRole {
+            required: "EDITOR (with ALL folders scope)".to_string(),
+            actual,
+        }
+        .into())
+    }
+
+    pub async fn authorize_queue(
+        &self,
+        connection_id: &str,
+        queue_name: &str,
+        user_id: &str,
+        required_role: ConnectionRole,
+    ) -> Result<String> {
+        let effective = self.load_effective_access(connection_id, user_id).await?;
+        if effective.is_admin {
+            return Ok("ADMIN".to_string());
+        }
+        let access = effective
+            .access
+            .ok_or(WorkspacePermissionError::NoConnectionAccess)?;
+        let queue_id = self
+            .repository
+            .get_queue_id_by_name(connection_id, queue_name)
+            .await?;
+        let actual = match queue_id {
+            Some(id) => effective
+                .queue_role(&id)
+                .ok_or(WorkspacePermissionError::NoQueueAccess)?,
+            None => {
+                if access.queue_scope == AccessScope::ALL {
+                    access.role
+                } else {
+                    return Err(WorkspacePermissionError::NoQueueAccess.into());
+                }
+            }
+        };
+        if actual.level() < required_role.level() {
+            return Err(WorkspacePermissionError::InsufficientRole {
+                required: required_role.to_string(),
+                actual: actual.to_string(),
+            }
+            .into());
+        }
+        Ok(actual.to_string())
+    }
+
     pub async fn create(&self, user_id: &str, request: CreateConnection) -> Result<Connection> {
         let workspace_id = self.active_workspace(user_id).await?;
         self.workspaces
@@ -238,10 +496,10 @@ impl ConnectionService {
 
     pub async fn list_queues(&self, user_id: &str) -> Result<Vec<ConnectionWithQueues>> {
         let workspace_id = self.active_workspace(user_id).await?;
-        let mut connections = if self
+        let is_admin = self
             .has_all_connections_access(&workspace_id, user_id)
-            .await?
-        {
+            .await?;
+        let mut connections = if is_admin {
             self.repository.get_all_queues(&workspace_id).await?
         } else {
             self.repository
@@ -251,6 +509,21 @@ impl ConnectionService {
         let syncing = self.syncing_snapshot();
         for connection in &mut connections {
             connection.is_syncing = syncing.contains(&connection.id);
+            if is_admin {
+                for queue in &mut connection.queues {
+                    queue.role = Some("ADMIN".to_string());
+                }
+            } else {
+                let effective = self.load_effective_access(&connection.id, user_id).await?;
+                connection.queues.retain_mut(|queue| {
+                    if let Some(role) = effective.queue_role(&queue.id) {
+                        queue.role = Some(role.to_string());
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
         }
         Ok(connections)
     }

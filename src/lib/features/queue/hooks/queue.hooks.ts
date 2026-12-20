@@ -4,9 +4,17 @@ import { useRefetchJobsinQueue } from "job/hooks/job.hooks.svelte";
 import { useQueueState } from "queue/store/queueContext.svelte";
 import { queueStore } from "queue/store/queueStore.svelte";
 import { invokeWrapper } from "shared/helpers/invokeWrapper";
-import type { ConnectionWithQueue, QueueDetails, ReadQueueModel } from "../interface/queue.types";
+import type {
+  ConnectionWithQueue,
+  QueueDetails,
+  QueueMetrics,
+  QueueWorker,
+  ReadQueueModel,
+} from "../interface/queue.types";
 import { confirmAction } from "$lib/shared/helpers/confirmAction";
 import { tabStore } from "tabs/store/tabStore.svelte";
+import { useCreateTab } from "tabs/hooks/tab.hooks";
+import { FOLDER_QUERY_KEY } from "folder/hooks/folder.hooks.svelte";
 
 // Define the unique key for the connections list
 export const QUEUE_QUERY_KEY = ["queue"];
@@ -19,6 +27,7 @@ export const QUEUE_QUERY_KEY = ["queue"];
  */
 export const useSyncAllQueues = () => {
   const queryClient = useQueryClient();
+  const { mutate: createTab } = useCreateTab();
 
   return createMutation(() => ({
     mutationFn: async (connectionId: string) =>
@@ -34,8 +43,19 @@ export const useSyncAllQueues = () => {
     onMutate: (connectionId: string) => {
       queueStore.isSyncing = true;
       queueStore.connectionOnSync = connectionId;
+      createTab({
+        id: connectionId,
+        title: "All Queues",
+        connectionId,
+        params: {
+          type: "FOLDER",
+          folderId: connectionId,
+          folderName: "All Queues",
+          connectionId,
+        },
+      });
     },
-    onSettled: () => {
+    onSettled: (_data, _error, connectionId) => {
       queueStore.isSyncing = false;
       queueStore.connectionOnSync = null;
       queryClient.invalidateQueries({
@@ -43,6 +63,12 @@ export const useSyncAllQueues = () => {
       });
       queryClient.invalidateQueries({
         queryKey: ["connections"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [...FOLDER_QUERY_KEY, "list", connectionId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [...FOLDER_QUERY_KEY, "queues", connectionId],
       });
     },
     retry: false,
@@ -118,6 +144,90 @@ export const useGetQueuesDetails = () => {
 };
 
 /**
+ * 🎣 Hook to fetch active workers connected to the current queue.
+ * Calls the Rust command `get_queue_workers`.
+ */
+export const useGetQueueWorkers = (isEnabled: () => boolean = () => false) => {
+  const queueState = useQueueState();
+
+  return createQuery(() => ({
+    queryKey: [
+      ...QUEUE_QUERY_KEY,
+      "QUEUE_WORKERS",
+      queueState.connectionId,
+      queueState.queueName,
+      queueState.tabId,
+    ],
+    queryFn: () =>
+      invokeWrapper<QueueWorker[]>(
+        "get_queue_workers",
+        {
+          connectionId: queueState.connectionId,
+          queueName: queueState.queueName,
+        },
+        {
+          shouldToast: false,
+          errorMessage: "Failed to fetch queue workers",
+          shouldLogResult: false,
+        },
+      ),
+    enabled:
+      isEnabled() &&
+      !!queueState.connectionId &&
+      !!queueState.queueName &&
+      tabStore.activeTab === queueState.tabId,
+    retry: false,
+    refetchInterval: isEnabled() ? 5000 : false,
+  }));
+};
+
+/**
+ * 🎣 Hook to fetch queue throughput and latency metrics.
+ * Calls the Rust command `get_queue_metrics`.
+ */
+export const useGetQueueMetrics = (
+  isEnabled: () => boolean = () => false,
+  rangeMinutes: () => number = () => 60,
+) => {
+  const queueState = useQueueState();
+
+  return createQuery(() => {
+    const range = rangeMinutes();
+    return {
+      queryKey: [
+        ...QUEUE_QUERY_KEY,
+        "QUEUE_METRICS",
+        queueState.connectionId,
+        queueState.queueName,
+        queueState.tabId,
+        range,
+      ],
+      queryFn: () =>
+        invokeWrapper<QueueMetrics>(
+          "get_queue_metrics",
+          {
+            connectionId: queueState.connectionId,
+            queueName: queueState.queueName,
+            rangeMinutes: range,
+          },
+          {
+            shouldToast: false,
+            errorMessage: "Failed to fetch queue metrics",
+            shouldLogResult: false,
+          },
+        ),
+      enabled:
+        isEnabled() &&
+        !!queueState.connectionId &&
+        !!queueState.queueName &&
+        tabStore.activeTab === queueState.tabId,
+      retry: false,
+      refetchInterval: isEnabled() ? 10_000 : false,
+    };
+  });
+};
+
+/**
  * 🎣 Hook to select all queues for one connection from the active-workspace cache.
  * @param connectionId The ID of the connection to select.
  */
@@ -150,7 +260,7 @@ export const useGetAllQueues = () => {
     queryFn: () => invokeWrapper<ConnectionWithQueue[]>("get_all_queues_by_workspace"),
     refetchInterval: (query) =>
       queueStore.isSyncing || query.state.data?.some((conn) => conn.isSyncing)
-        ? 5000
+        ? 2000
         : false,
     placeholderData: (previousData) => previousData,
     staleTime: 0,

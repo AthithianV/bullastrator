@@ -1,7 +1,7 @@
 use crate::controller;
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use bullastrator_core::state::AppState;
 
@@ -15,6 +15,10 @@ pub fn routes() -> Router<AppState> {
 pub fn global_admin_user_routes() -> Router<AppState> {
     Router::new()
         .route("/users", get(controller::user::list_users))
+        .route(
+            "/users/{user_id}/role",
+            patch(controller::user::update_user_global_role),
+        )
         .route(
             "/roles",
             get(controller::user::list_roles).post(controller::user::create_role),

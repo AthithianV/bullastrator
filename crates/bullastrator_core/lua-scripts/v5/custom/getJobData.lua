@@ -16,7 +16,9 @@
   ARGV[5] -> Job key prefix
              e.g. bull:myqueue:
 
-  ARGV[6...] -> Optional selected job IDs
+  ARGV[6] -> Include failedReason ("1" or "0")
+
+  ARGV[7...] -> Optional selected job IDs
 
   Behavior:
     - If job IDs are provided:
@@ -31,6 +33,7 @@ local count_cmd = ARGV[2]
 local start_idx = tonumber(ARGV[3])
 local end_idx = tonumber(ARGV[4])
 local prefix = ARGV[5]
+local include_failed_reason = ARGV[6] == '1'
 
 local ids = {}
 local total_count = 0
@@ -39,9 +42,9 @@ local total_count = 0
 -- 1. Determine which job IDs to fetch
 -- ============================================================
 
-if #ARGV >= 6 then
+if #ARGV >= 7 then
     -- Explicitly selected jobs
-    for i = 6, #ARGV do
+    for i = 7, #ARGV do
         table.insert(ids, ARGV[i])
     end
 
@@ -58,21 +61,24 @@ end
 -- ============================================================
 
 local jobs = {}
+local failed_reasons = {}
 
 for _, id in ipairs(ids) do
     local job_key = prefix .. id
 
-    local data = redis.call(
-        'HMGET',
-        job_key,
+    if include_failed_reason then
+        local data = redis.call('HMGET', job_key, 'data', 'failedReason')
 
-        'data'
-    )
+        if data[1] then
+            table.insert(jobs, data[1])
+            table.insert(failed_reasons, data[2] or cjson.null)
+        end
+    else
+        local data = redis.call('HMGET', job_key, 'data')
 
-    if data[1] then
-        local job = data[1]
-
-        table.insert(jobs, job)
+        if data[1] then
+            table.insert(jobs, data[1])
+        end
     end
 end
 
@@ -80,6 +86,14 @@ end
 -- ============================================================
 -- 3. Return JSON
 -- ============================================================
+
+if include_failed_reason then
+    return cjson.encode({
+        count = total_count,
+        jobs = jobs,
+        failedReasons = failed_reasons
+    })
+end
 
 return cjson.encode({
     count = total_count,

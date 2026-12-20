@@ -86,6 +86,8 @@ pub struct JobDetails {
 pub struct JobDataResponse {
     pub count: usize,
     pub jobs: Vec<String>,
+    #[serde(default)]
+    pub failed_reasons: Vec<Option<String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -278,12 +280,6 @@ pub enum KeepJobs {
         age: Option<u32>,
         count: Option<u32>,
     },
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub enum RetryStrategy {
-    ToBack,
-    ToFront,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]

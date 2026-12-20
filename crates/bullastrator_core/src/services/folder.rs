@@ -31,21 +31,28 @@ impl FolderService {
         }
     }
 
-    async fn folder_for_user(&self, folder_id: &str, user_id: &str) -> Result<Folder> {
-        let folder = self
+    async fn folder_for_user(
+        &self,
+        folder_id: &str,
+        user_id: &str,
+        required_role: ConnectionRole,
+    ) -> Result<Folder> {
+        let mut folder = self
             .repository
             .get_by_id(folder_id)
             .await?
             .context("Folder not found")?;
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::VIEWER)
+        let role = self
+            .connections
+            .authorize_folder(&folder.id, &folder.connection_id, user_id, required_role)
             .await?;
+        folder.role = Some(role);
         Ok(folder)
     }
 
     pub async fn create(&self, user_id: &str, mut request: CreateFolder) -> Result<Folder> {
         self.connections
-            .authorize(&request.connection_id, user_id, ConnectionRole::EDITOR)
+            .authorize_folder_management(&request.connection_id, user_id)
             .await?;
         request.user_id = Some(user_id.to_owned());
         let folder = self.repository.create(request).await?;
@@ -73,19 +80,53 @@ impl FolderService {
     }
 
     pub async fn list(&self, connection_id: &str, user_id: &str) -> Result<Vec<FolderWithQueues>> {
-        self.connections
-            .authorize(connection_id, user_id, ConnectionRole::VIEWER)
+        let effective = self
+            .connections
+            .load_effective_access(connection_id, user_id)
             .await?;
-        self.repository.get_all(connection_id).await
+        let mut folders = self.repository.get_all(connection_id).await?;
+        if effective.is_admin {
+            for item in &mut folders {
+                item.folder.role = Some("ADMIN".to_string());
+                for queue in &mut item.queues {
+                    queue.role = Some("ADMIN".to_string());
+                }
+            }
+            return Ok(folders);
+        }
+
+        folders.retain_mut(|item| {
+            let Some(folder_role) = effective.folder_role(&item.folder.id, connection_id) else {
+                return false;
+            };
+            item.folder.role = Some(folder_role.to_string());
+            item.queues.retain_mut(|queue| {
+                if let Some(queue_role) = effective.queue_role(&queue.id) {
+                    queue.role = Some(queue_role.to_string());
+                    true
+                } else {
+                    false
+                }
+            });
+            true
+        });
+        Ok(folders)
     }
 
     pub async fn get(&self, folder_id: &str, user_id: &str) -> Result<Option<Folder>> {
-        let Some(folder) = self.repository.get_by_id(folder_id).await? else {
+        let Some(mut folder) = self.repository.get_by_id(folder_id).await? else {
             return Ok(None);
         };
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::VIEWER)
+        let role = self
+            .connections
+            .authorize_folder(
+                &folder.id,
+                &folder.connection_id,
+                user_id,
+                ConnectionRole::VIEWER,
+            )
             .await?;
+        folder.role = Some(role);
         Ok(Some(folder))
     }
 
@@ -95,9 +136,8 @@ impl FolderService {
         user_id: &str,
         request: UpdateFolder,
     ) -> Result<Folder> {
-        let folder = self.folder_for_user(folder_id, user_id).await?;
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::EDITOR)
+        let _folder = self
+            .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
         if request.title.trim().is_empty() {
             bail!("Folder title cannot be empty");
@@ -111,9 +151,8 @@ impl FolderService {
     }
 
     pub async fn delete(&self, folder_id: &str, user_id: &str) -> Result<u64> {
-        let folder = self.folder_for_user(folder_id, user_id).await?;
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::EDITOR)
+        let _folder = self
+            .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
         self.repository.delete(folder_id).await
     }
@@ -124,9 +163,29 @@ impl FolderService {
         user_id: &str,
         redis: &RedisConnection,
     ) -> Result<Vec<ReadQueueWithCounts>> {
-        let folder = self.folder_for_user(folder_id, user_id).await?;
+        let folder = self
+            .folder_for_user(folder_id, user_id, ConnectionRole::VIEWER)
+            .await?;
+        let effective = self
+            .connections
+            .load_effective_access(&folder.connection_id, user_id)
+            .await?;
 
-        let queues_of_folders = self.repository.get_queues_for_folder(&folder.id).await?;
+        let mut queues_of_folders = self.repository.get_queues_for_folder(&folder.id).await?;
+        if effective.is_admin {
+            for queue in &mut queues_of_folders {
+                queue.role = Some("ADMIN".to_string());
+            }
+        } else {
+            queues_of_folders.retain_mut(|queue| {
+                if let Some(role) = effective.queue_role(&queue.id) {
+                    queue.role = Some(role.to_string());
+                    true
+                } else {
+                    false
+                }
+            });
+        }
 
         if queues_of_folders.is_empty() {
             return Ok(vec![]);
@@ -173,9 +232,8 @@ impl FolderService {
         queue_id: &str,
         user_id: &str,
     ) -> Result<bool> {
-        let folder = self.folder_for_user(folder_id, user_id).await?;
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::EDITOR)
+        let _folder = self
+            .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
         self.repository
             .toggle_queue_in_folder(folder_id, queue_id)
@@ -188,9 +246,8 @@ impl FolderService {
         queue_ids: Vec<String>,
         user_id: &str,
     ) -> Result<()> {
-        let folder = self.folder_for_user(folder_id, user_id).await?;
-        self.connections
-            .authorize(&folder.connection_id, user_id, ConnectionRole::EDITOR)
+        let _folder = self
+            .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
         self.repository.reorder_queues(folder_id, &queue_ids).await
     }
@@ -202,7 +259,7 @@ impl FolderService {
         user_id: &str,
     ) -> Result<()> {
         self.connections
-            .authorize(connection_id, user_id, ConnectionRole::EDITOR)
+            .authorize_folder_management(connection_id, user_id)
             .await?;
         self.repository
             .reorder_folders(connection_id, &folder_ids)

@@ -8,6 +8,9 @@ pub struct Folder {
     pub connection_id: String,
     pub user_id: Option<String>,
     pub title: String,
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
