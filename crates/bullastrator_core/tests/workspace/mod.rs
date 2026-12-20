@@ -105,6 +105,8 @@ async fn workspace_admin_manages_workspace_and_members_while_member_cannot() {
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
             role: "ADMIN".into(),
+            folder_scope: None,
+            queue_scope: None,
         })
         .await
         .unwrap();

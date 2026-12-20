@@ -63,6 +63,8 @@ async fn multiple_users_can_open_same_folder_tab_with_independent_active_tabs() 
             entity_type: "WORKSPACE".into(),
             entity_id: ws.id.clone(),
             role: "MEMBER".into(),
+            folder_scope: None,
+            queue_scope: None,
         })
         .await
         .unwrap();
@@ -72,6 +74,8 @@ async fn multiple_users_can_open_same_folder_tab_with_independent_active_tabs() 
             entity_type: "CONNECTION".into(),
             entity_id: conn.id.clone(),
             role: "VIEWER".into(),
+            folder_scope: Some("ALL".into()),
+            queue_scope: Some("ALL".into()),
         })
         .await
         .unwrap();

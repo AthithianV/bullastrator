@@ -10,9 +10,10 @@ use bullastrator_storage::{
     },
     run_migrations,
 };
-use sqlx::sqlite::SqlitePoolOptions;
+use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
 
 pub struct TestContext {
+    pub pool: SqlitePool,
     pub users: UserRepository,
     pub roles: UserRoleRepository,
     pub workspaces: WorkspaceService,
@@ -45,12 +46,13 @@ pub async fn setup() -> TestContext {
         workspaces.clone(),
     );
     let folders = FolderService::new(
-        FolderRepository::new(pool),
+        FolderRepository::new(pool.clone()),
         connections.clone(),
         tabs.clone(),
     );
 
     TestContext {
+        pool,
         users,
         roles,
         workspaces,
