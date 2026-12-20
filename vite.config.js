@@ -27,5 +27,11 @@ export default defineConfig(async () => ({
     watch: {
       ignored: ["**/src-tauri/**"],
     },
+    proxy: {
+      "^/(auth|audit-logs|connections|folders|queues|tabs|users|roles|workspaces|health)(/|\\?|$)": {
+        target: "http://127.0.0.1:3000",
+        changeOrigin: true,
+      },
+    },
   },
 }));
