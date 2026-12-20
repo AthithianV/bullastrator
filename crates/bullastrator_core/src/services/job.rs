@@ -52,6 +52,20 @@ impl JobService {
         Ok(service)
     }
 
+    pub async fn for_queue_user(
+        connection_pool: &RedisConnection,
+        connections: &ConnectionService,
+        queue_name: &str,
+        user_id: &str,
+        role: ConnectionRole,
+    ) -> Result<Self> {
+        let service = Self::new(connection_pool);
+        connections
+            .authorize_queue(&connection_pool.connection_id, queue_name, user_id, role)
+            .await?;
+        Ok(service)
+    }
+
     #[tracing::instrument(skip_all, err)]
     pub async fn get_jobs_in_queue_service(
         &self,

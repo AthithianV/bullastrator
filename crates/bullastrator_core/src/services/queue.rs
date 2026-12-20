@@ -83,6 +83,8 @@ pub struct QueueDetails {
     pub version: String,
     pub prefix: String,
     pub active_workers: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 #[derive(Clone)]
@@ -105,11 +107,15 @@ impl QueueService {
         }
     }
 
-    async fn authorize(&self, user_id: &str, role: ConnectionRole) -> Result<()> {
+    async fn authorize_queue(
+        &self,
+        queue_name: &str,
+        user_id: &str,
+        role: ConnectionRole,
+    ) -> Result<String> {
         self.connections
-            .authorize(&self.redis.connection_id, user_id, role)
+            .authorize_queue(&self.redis.connection_id, queue_name, user_id, role)
             .await
-            .map(|_| ())
     }
 
     #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id), err)]
@@ -175,10 +181,29 @@ impl QueueService {
         &self,
         user_id: &str,
     ) -> Result<Vec<bullastrator_storage::models::Queue>> {
-        self.authorize(user_id, ConnectionRole::VIEWER).await?;
-        self.repository
+        let effective = self
+            .connections
+            .load_effective_access(&self.redis.connection_id, user_id)
+            .await?;
+        let mut queues = self
+            .repository
             .get_all_by_connection(&self.redis.connection_id)
-            .await
+            .await?;
+        if effective.is_admin {
+            for queue in &mut queues {
+                queue.role = Some("ADMIN".to_string());
+            }
+        } else {
+            queues.retain_mut(|queue| {
+                if let Some(role) = effective.queue_role(&queue.id) {
+                    queue.role = Some(role.to_string());
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        Ok(queues)
     }
 
     #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id, queue = %queue_name, paused = should_pause), err)]
@@ -188,7 +213,8 @@ impl QueueService {
         should_pause: bool,
         user_id: &str,
     ) -> Result<String> {
-        self.authorize(user_id, ConnectionRole::EDITOR).await?;
+        self.authorize_queue(queue_name, user_id, ConnectionRole::EDITOR)
+            .await?;
         tracing::info!("updating queue pause state");
 
         let arg = if should_pause { "paused" } else { "resumed" };
@@ -223,7 +249,9 @@ impl QueueService {
         queue_name: &str,
         user_id: &str,
     ) -> Result<QueueDetails> {
-        self.authorize(user_id, ConnectionRole::VIEWER).await?;
+        let role = self
+            .authorize_queue(queue_name, user_id, ConnectionRole::VIEWER)
+            .await?;
         tracing::debug!("loading queue details");
         let mut redis_conn = self.redis.pool.get().await.context("Connection Failed!")?;
 
@@ -272,6 +300,7 @@ impl QueueService {
             is_paused,
             version: bull_version,
             active_workers: worker_count,
+            role: Some(role),
         })
     }
 
@@ -281,7 +310,8 @@ impl QueueService {
         queue_name: &str,
         user_id: &str,
     ) -> Result<Vec<QueueWorker>> {
-        self.authorize(user_id, ConnectionRole::VIEWER).await?;
+        self.authorize_queue(queue_name, user_id, ConnectionRole::VIEWER)
+            .await?;
         tracing::debug!("loading queue workers via bullmq");
 
         let queue = self.redis.queue(queue_name).await?;
@@ -307,7 +337,8 @@ impl QueueService {
         range_minutes: u64,
         user_id: &str,
     ) -> Result<QueueMetrics> {
-        self.authorize(user_id, ConnectionRole::VIEWER).await?;
+        self.authorize_queue(queue_name, user_id, ConnectionRole::VIEWER)
+            .await?;
         tracing::debug!("loading queue metrics via bullmq");
 
         let clamped_range = range_minutes.clamp(1, 10_080);
