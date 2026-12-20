@@ -15,6 +15,7 @@ export interface User {
   email: string;
   image: string | null;
   role: "USER" | "GLOBAL_ADMIN";
+  isFirstUser?: boolean;
 }
 
 export type AccessScope = "SELECTED" | "ALL";

@@ -6,6 +6,11 @@ export const USER_ROUTES: Record<string, WebCommand> = {
     method: "GET",
     path: () => "/users",
   },
+  update_user_global_role: {
+    method: "PATCH",
+    path: (args) => `/users/${encodeURIComponent(args.userId)}/role`,
+    body: (args) => ({ role: args.role }),
+  },
   get_user_roles: {
     method: "GET",
     path: () => "/roles",

@@ -14,4 +14,6 @@ pub struct User {
     pub image: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
+    #[sqlx(default)]
+    pub is_first_user: bool,
 }
