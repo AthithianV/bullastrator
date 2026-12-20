@@ -65,7 +65,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "custom/getJobCountInQueue.lua",
             "v5",
         ),
-        ("GET_ALL_QUEUES", "custom/getAllQueues.lua", "v5"),
         ("GET_JOB_LOGS", "custom/getJobLog.lua", "v5"),
         // Add Scripts
         ("ADD_JOB_SCRIPT", "addStandardJob-9.lua", "v5"),

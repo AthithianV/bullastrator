@@ -10,7 +10,7 @@ use crate::bull_drivers::driver_registry::BullmqDriver;
 use crate::models::job::{JobOptions, JobStatus};
 use crate::scripts::script_path::v5::{
     ADD_DELAYED_JOB_SCRIPT, ADD_JOB_SCRIPT, ADD_PRIORITIZED_JOB_SCRIPT, CLEAN_QUEUE_SCRIPT,
-    GET_ALL_QUEUES, GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT,
+    GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT,
     PAUSE_QUEUE_SCRIPT, PROMOTE_JOB_SCRIPT, REMOVE_JOB_SCRIPT, REPROCESS_JOB_SCRIPT,
     SEARCH_JOB_SCRIPT, UPDATE_JOB_DATA_SCRIPT,
 };
@@ -20,10 +20,6 @@ pub struct BullmqV5Driver;
 impl BullmqDriver for BullmqV5Driver {
     fn version(&self) -> &str {
         "5.x"
-    }
-
-    fn get_queues(&self) -> &'static str {
-        GET_ALL_QUEUES
     }
 
     fn add_job_args(

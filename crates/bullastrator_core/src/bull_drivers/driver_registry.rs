@@ -18,9 +18,6 @@ pub type QueueSearchKeysFn = Box<dyn Fn(&str, &str, JobStatus) -> Vec<String> + 
 pub trait BullmqDriver: Send + Sync {
     fn version(&self) -> &str;
 
-    // --- Queues ---
-    fn get_queues(&self) -> &'static str;
-
     // --- Job Lifecycle ---
     fn add(&self) -> (&'static str, QueueKeysFn);
     fn add_job_args(
