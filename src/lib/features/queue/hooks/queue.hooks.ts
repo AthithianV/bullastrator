@@ -4,7 +4,12 @@ import { useRefetchJobsinQueue } from "job/hooks/job.hooks.svelte";
 import { useQueueState } from "queue/store/queueContext.svelte";
 import { queueStore } from "queue/store/queueStore.svelte";
 import { invokeWrapper } from "shared/helpers/invokeWrapper";
-import type { ConnectionWithQueue, QueueDetails, ReadQueueModel } from "../interface/queue.types";
+import type {
+  ConnectionWithQueue,
+  QueueDetails,
+  QueueWorker,
+  ReadQueueModel,
+} from "../interface/queue.types";
 import { confirmAction } from "$lib/shared/helpers/confirmAction";
 import { tabStore } from "tabs/store/tabStore.svelte";
 import { useCreateTab } from "tabs/hooks/tab.hooks";
@@ -134,6 +139,44 @@ export const useGetQueuesDetails = () => {
       !!queueState.connectionId &&
       !!queueState.queueName &&
       tabStore.activeTab === queueState.tabId,
+  }));
+};
+
+/**
+ * 🎣 Hook to fetch active workers connected to the current queue.
+ * Calls the Rust command `get_queue_workers`.
+ */
+export const useGetQueueWorkers = (isEnabled: () => boolean = () => false) => {
+  const queueState = useQueueState();
+
+  return createQuery(() => ({
+    queryKey: [
+      ...QUEUE_QUERY_KEY,
+      "QUEUE_WORKERS",
+      queueState.connectionId,
+      queueState.queueName,
+      queueState.tabId,
+    ],
+    queryFn: () =>
+      invokeWrapper<QueueWorker[]>(
+        "get_queue_workers",
+        {
+          connectionId: queueState.connectionId,
+          queueName: queueState.queueName,
+        },
+        {
+          shouldToast: false,
+          errorMessage: "Failed to fetch queue workers",
+          shouldLogResult: false,
+        },
+      ),
+    enabled:
+      isEnabled() &&
+      !!queueState.connectionId &&
+      !!queueState.queueName &&
+      tabStore.activeTab === queueState.tabId,
+    retry: false,
+    refetchInterval: isEnabled() ? 5000 : false,
   }));
 };
 

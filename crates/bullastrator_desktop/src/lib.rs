@@ -147,6 +147,7 @@ pub fn run() {
             get_all_queues_by_workspace,
             pause_queue,
             get_queue_details,
+            get_queue_workers,
             // Tabs Commands
             create_tab,
             update_tab,

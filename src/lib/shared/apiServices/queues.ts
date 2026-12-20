@@ -10,6 +10,11 @@ export const QUEUE_ROUTES: Record<string, WebCommand> = {
     path: (args) =>
       `/queues/${id(args.connectionId, "connectionId")}/${id(args.queueName, "queueName")}`,
   },
+  get_queue_workers: {
+    method: "GET",
+    path: (args) =>
+      `/queues/${id(args.connectionId, "connectionId")}/${id(args.queueName, "queueName")}/workers`,
+  },
   pause_queue: {
     method: "POST",
     path: (args) =>

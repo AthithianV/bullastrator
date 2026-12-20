@@ -1,5 +1,6 @@
 <script lang="ts">
     import JobExportData from "$lib/features/job/components/JobExportData.svelte";
+    import QueueWorkersDialog from "./QueueWorkersDialog.svelte";
     import {
         ArrowBigUpDash,
         Asterisk,
@@ -296,6 +297,7 @@
             <JobExportData />
             <JobSearch />
             <ButtonGroup.Root class="gap-1">
+                <QueueWorkersDialog />
                 <Tooltip>
                     <TooltipTrigger>
                         <Button

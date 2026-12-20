@@ -6,7 +6,10 @@ use axum::{
     Extension, Json,
     extract::{Path, State},
 };
-use bullastrator_core::{services::queue::QueueDetails, state::AppState};
+use bullastrator_core::{
+    services::queue::{QueueDetails, QueueWorker},
+    state::AppState,
+};
 
 pub(crate) async fn sync_queues(
     State(state): State<AppState>,
@@ -28,6 +31,20 @@ pub(crate) async fn queue_details(
     Ok(Json(
         queue_service
             .get_queue_details_service(&queue, &user.id)
+            .await?,
+    ))
+}
+
+pub(crate) async fn queue_workers(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<QueueWorker>>> {
+    let queue_service = state.get_queue_service(&connection_id).await?;
+
+    Ok(Json(
+        queue_service
+            .get_queue_workers_service(&queue, &user.id)
             .await?,
     ))
 }

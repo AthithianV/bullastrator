@@ -74,6 +74,21 @@ export interface QueueDetails {
   isPaused: boolean;
   version: string;
   prefix: string;
+  activeWorkers?: number;
+}
+
+export interface QueueWorker {
+  id: string;
+  addr: string;
+  ip: string;
+  port: string;
+  ageSecs: number;
+  idleSecs: number;
+  cmd: string;
+  flags: string;
+  db: number;
+  rawName: string;
+  workerName?: string | null;
 }
 
 export interface ReadQueueWithCounts extends ReadQueueModel {

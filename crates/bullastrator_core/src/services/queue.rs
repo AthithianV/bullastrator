@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -10,6 +11,22 @@ use bullastrator_storage::repositories::QueueRepository;
 use super::RedisConnection;
 use super::connection::ConnectionService;
 use bullastrator_storage::models::ConnectionRole;
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueWorker {
+    pub id: String,
+    pub addr: String,
+    pub ip: String,
+    pub port: String,
+    pub age_secs: u64,
+    pub idle_secs: u64,
+    pub cmd: String,
+    pub flags: String,
+    pub db: u64,
+    pub raw_name: String,
+    pub worker_name: Option<String>,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -167,11 +184,24 @@ impl QueueService {
         let meta_key = format!("{}:meta", prefix);
 
         let mut pipe = redis::pipe();
-        pipe.hgetall(&meta_key) // Get all metadata fields
-            .scard(format!("{}:workers", prefix));
+        pipe.hgetall(&meta_key); // Get all metadata fields
 
-        let (meta, worker_count): (HashMap<String, String>, usize) =
-            pipe.query_async(&mut redis_conn).await?;
+        let (meta,): (HashMap<String, String>,) = pipe.query_async(&mut redis_conn).await?;
+
+        let worker_count = match redis::cmd("CLIENT")
+            .arg("LIST")
+            .query_async::<String>(&mut redis_conn)
+            .await
+        {
+            Ok(list) => {
+                let db = self.redis.bullmq_options.db.unwrap_or(0);
+                parse_queue_workers(&list, &self.redis.prefix, queue_name, db).len()
+            }
+            Err(error) => {
+                tracing::debug!(?error, "CLIENT LIST unavailable for active worker count");
+                0
+            }
+        };
 
         // 2. Extract specific values from metadata
         let is_paused = meta.get("paused").map(|v| v == "1").unwrap_or(false);
@@ -192,4 +222,107 @@ impl QueueService {
             active_workers: worker_count,
         })
     }
+
+    #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id, queue = %queue_name), err)]
+    pub async fn get_queue_workers_service(
+        &self,
+        queue_name: &str,
+        user_id: &str,
+    ) -> Result<Vec<QueueWorker>> {
+        self.authorize(user_id, ConnectionRole::VIEWER).await?;
+        tracing::debug!("loading queue workers");
+        let mut redis_conn = self.redis.pool.get().await.context("Connection Failed!")?;
+
+        let list: String = redis::cmd("CLIENT")
+            .arg("LIST")
+            .query_async(&mut redis_conn)
+            .await
+            .context(
+                "Unable to list workers (Redis CLIENT LIST may be disabled by server ACLs)",
+            )?;
+
+        let db = self.redis.bullmq_options.db.unwrap_or(0);
+        Ok(parse_queue_workers(
+            &list,
+            &self.redis.prefix,
+            queue_name,
+            db,
+        ))
+    }
+}
+
+fn split_addr(addr: &str) -> (String, String) {
+    if let Some((ip, port)) = addr.rsplit_once(':') {
+        let ip = ip
+            .strip_prefix('[')
+            .and_then(|v| v.strip_suffix(']'))
+            .unwrap_or(ip);
+        (ip.to_string(), port.to_string())
+    } else {
+        (addr.to_string(), String::new())
+    }
+}
+
+pub fn parse_queue_workers(list: &str, prefix: &str, queue_name: &str, db: u8) -> Vec<QueueWorker> {
+    let encoded_name = BASE64_STANDARD.encode(queue_name);
+    let unnamed = format!("{prefix}:{encoded_name}");
+    let named_prefix = format!("{unnamed}:w:");
+    let target_db = db as u64;
+    let mut workers = Vec::new();
+
+    for line in list.split(['\r', '\n']).filter(|l| !l.is_empty()) {
+        let mut fields: HashMap<&str, &str> = HashMap::new();
+        for pair in line.split(' ') {
+            if let Some((key, value)) = pair.split_once('=') {
+                fields.insert(key, value);
+            }
+        }
+
+        let client_db = fields
+            .get("db")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(target_db);
+        if client_db != target_db {
+            continue;
+        }
+
+        let raw_name = fields.get("name").copied().unwrap_or_default();
+        if raw_name.is_empty() {
+            continue;
+        }
+
+        let worker_name = if raw_name == unnamed {
+            None
+        } else if let Some(suffix) = raw_name.strip_prefix(&named_prefix) {
+            (!suffix.is_empty()).then(|| suffix.to_string())
+        } else {
+            continue;
+        };
+
+        let addr = fields.get("addr").copied().unwrap_or_default().to_string();
+        let (ip, port) = split_addr(&addr);
+
+        workers.push(QueueWorker {
+            id: fields.get("id").copied().unwrap_or_default().to_string(),
+            addr,
+            ip,
+            port,
+            age_secs: fields
+                .get("age")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0),
+            idle_secs: fields
+                .get("idle")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0),
+            cmd: fields.get("cmd").copied().unwrap_or_default().to_string(),
+            flags: fields.get("flags").copied().unwrap_or_default().to_string(),
+            db: client_db,
+            raw_name: raw_name.to_string(),
+            worker_name,
+        });
+    }
+
+    workers.sort_by(|a, b| b.age_secs.cmp(&a.age_secs).then_with(|| a.id.cmp(&b.id)));
+    workers
 }

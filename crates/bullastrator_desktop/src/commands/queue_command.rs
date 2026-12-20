@@ -1,4 +1,4 @@
-use bullastrator_core::services::queue::QueueDetails;
+use bullastrator_core::services::queue::{QueueDetails, QueueWorker};
 use bullastrator_core::state::AppState;
 use bullastrator_storage::models::{ConnectionWithQueues, Queue};
 use tauri::{State, command};
@@ -88,6 +88,23 @@ pub async fn get_queue_details(
         .map_err(|error| error.to_string())?;
     service
         .get_queue_details_service(&queue_name, &user_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn get_queue_workers(
+    state: State<'_, AppState>,
+    connection_id: String,
+    queue_name: String,
+) -> Result<Vec<QueueWorker>, String> {
+    let user_id = user_id(&state).await?;
+    let service = state
+        .get_queue_service(&connection_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .get_queue_workers_service(&queue_name, &user_id)
         .await
         .map_err(|error| error.to_string())
 }
