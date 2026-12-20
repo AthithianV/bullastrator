@@ -1,12 +1,12 @@
 use bullastrator_core::services::{
-    connection::ConnectionService, folder::FolderService, tab::TabService,
-    workspace::WorkspaceService,
+    audit_log::AuditLogService, connection::ConnectionService, folder::FolderService,
+    tab::TabService, workspace::WorkspaceService,
 };
 use bullastrator_storage::{
     models::CreateConnection,
     repositories::{
-        ConnectionRepository, FolderRepository, TabRepository, UserRepository, UserRoleRepository,
-        WorkspaceRepository,
+        AuditLogRepository, ConnectionRepository, FolderRepository, TabRepository, UserRepository,
+        UserRoleRepository, WorkspaceRepository,
     },
     run_migrations,
 };
@@ -19,6 +19,7 @@ pub struct TestContext {
     pub connections: ConnectionService,
     pub folders: FolderService,
     pub tabs: TabService,
+    pub audit_logs: AuditLogService,
 }
 
 #[allow(clippy::expect_used)]
@@ -33,9 +34,16 @@ pub async fn setup() -> TestContext {
     let users = UserRepository::new(pool.clone());
     let roles = UserRoleRepository::new(pool.clone());
     let workspaces = WorkspaceService::new(WorkspaceRepository::new(pool.clone()));
-    let connections =
-        ConnectionService::new(ConnectionRepository::new(pool.clone()), workspaces.clone());
+    let user_repo = users.clone();
+    let connection_repo = ConnectionRepository::new(pool.clone());
+    let connections = ConnectionService::new(connection_repo.clone(), workspaces.clone());
     let tabs = TabService::new(TabRepository::new(pool.clone()), workspaces.clone());
+    let audit_logs = AuditLogService::new(
+        AuditLogRepository::new(pool.clone()),
+        user_repo,
+        connection_repo,
+        workspaces.clone(),
+    );
     let folders = FolderService::new(
         FolderRepository::new(pool),
         connections.clone(),
@@ -49,6 +57,7 @@ pub async fn setup() -> TestContext {
         connections,
         folders,
         tabs,
+        audit_logs,
     }
 }
 

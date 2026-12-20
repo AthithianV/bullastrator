@@ -1,3 +1,4 @@
+mod audit_log;
 mod common;
 mod connection;
 mod job;
