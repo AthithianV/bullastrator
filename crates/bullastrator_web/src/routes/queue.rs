@@ -20,6 +20,10 @@ pub fn routes() -> Router<AppState> {
             get(controller::queue::queue_workers),
         )
         .route(
+            "/queues/{connection_id}/{queue_name}/metrics",
+            get(controller::queue::queue_metrics),
+        )
+        .route(
             "/queues/{connection_id}/{queue_name}/pause",
             post(controller::queue::pause_queue),
         )

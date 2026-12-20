@@ -1,4 +1,4 @@
-use bullastrator_core::services::queue::{QueueDetails, QueueWorker};
+use bullastrator_core::services::queue::{QueueDetails, QueueMetrics, QueueWorker};
 use bullastrator_core::state::AppState;
 use bullastrator_storage::models::{ConnectionWithQueues, Queue};
 use tauri::{State, command};
@@ -105,6 +105,24 @@ pub async fn get_queue_workers(
         .map_err(|error| error.to_string())?;
     service
         .get_queue_workers_service(&queue_name, &user_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn get_queue_metrics(
+    state: State<'_, AppState>,
+    connection_id: String,
+    queue_name: String,
+    range_minutes: Option<u64>,
+) -> Result<QueueMetrics, String> {
+    let user_id = user_id(&state).await?;
+    let service = state
+        .get_queue_service(&connection_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .get_queue_metrics_service(&queue_name, range_minutes.unwrap_or(60), &user_id)
         .await
         .map_err(|error| error.to_string())
 }

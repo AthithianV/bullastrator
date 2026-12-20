@@ -1,5 +1,6 @@
 <script lang="ts">
     import JobExportData from "$lib/features/job/components/JobExportData.svelte";
+    import QueueMetricsDialog from "./QueueMetricsDialog.svelte";
     import QueueWorkersDialog from "./QueueWorkersDialog.svelte";
     import {
         ArrowBigUpDash,
@@ -290,14 +291,15 @@
                     </JobActionButton>
                 {/if}
             {/if}
+            <JobExportData />
         </div>
 
         <!-- RIGHT ACTIONS: SEARCH & FILTER -->
         <div class="flex gap-1 ps-2">
-            <JobExportData />
+            <QueueWorkersDialog />
+            <QueueMetricsDialog />
             <JobSearch />
             <ButtonGroup.Root class="gap-1">
-                <QueueWorkersDialog />
                 <Tooltip>
                     <TooltipTrigger>
                         <Button

@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -26,6 +25,54 @@ pub struct QueueWorker {
     pub db: u64,
     pub raw_name: String,
     pub worker_name: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricSeries {
+    pub total_count: u64,
+    pub available_points: u64,
+    pub prev_ts: u64,
+    pub prev_count: u64,
+    pub data: Vec<u64>,
+    pub window_total: u64,
+    pub avg_per_min: f64,
+    pub peak_per_min: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimingStats {
+    pub sample_count: usize,
+    pub avg_ms: f64,
+    pub min_ms: u64,
+    pub p50_ms: u64,
+    pub p95_ms: u64,
+    pub max_ms: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct JobTimingPoint {
+    pub id: String,
+    pub status: String,
+    pub finished_on: u64,
+    pub response_ms: u64,
+    pub process_ms: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueMetrics {
+    pub queue_name: String,
+    pub range_minutes: u64,
+    pub metrics_enabled: bool,
+    pub completed: MetricSeries,
+    pub failed: MetricSeries,
+    pub error_rate_pct: f64,
+    pub response_time: TimingStats,
+    pub process_time: TimingStats,
+    pub recent_timings: Vec<JobTimingPoint>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -188,17 +235,22 @@ impl QueueService {
 
         let (meta,): (HashMap<String, String>,) = pipe.query_async(&mut redis_conn).await?;
 
-        let worker_count = match redis::cmd("CLIENT")
-            .arg("LIST")
-            .query_async::<String>(&mut redis_conn)
-            .await
-        {
-            Ok(list) => {
-                let db = self.redis.bullmq_options.db.unwrap_or(0);
-                parse_queue_workers(&list, &self.redis.prefix, queue_name, db).len()
+        let worker_count = match self.redis.queue(queue_name).await {
+            Ok(queue) => {
+                let target_db = self.redis.bullmq_options.db.unwrap_or(0) as u64;
+                queue
+                    .get_workers()
+                    .await
+                    .map(|clients| {
+                        clients
+                            .into_iter()
+                            .filter_map(|client| worker_from_client_map(client, target_db))
+                            .count()
+                    })
+                    .unwrap_or(0)
             }
             Err(error) => {
-                tracing::debug!(?error, "CLIENT LIST unavailable for active worker count");
+                tracing::debug!(?error, "Unable to fetch active worker count via bullmq");
                 0
             }
         };
@@ -230,24 +282,107 @@ impl QueueService {
         user_id: &str,
     ) -> Result<Vec<QueueWorker>> {
         self.authorize(user_id, ConnectionRole::VIEWER).await?;
-        tracing::debug!("loading queue workers");
-        let mut redis_conn = self.redis.pool.get().await.context("Connection Failed!")?;
+        tracing::debug!("loading queue workers via bullmq");
 
-        let list: String = redis::cmd("CLIENT")
-            .arg("LIST")
-            .query_async(&mut redis_conn)
+        let queue = self.redis.queue(queue_name).await?;
+        let clients = queue
+            .get_workers()
             .await
-            .context(
-                "Unable to list workers (Redis CLIENT LIST may be disabled by server ACLs)",
-            )?;
+            .context("Failed to fetch queue workers")?;
 
-        let db = self.redis.bullmq_options.db.unwrap_or(0);
-        Ok(parse_queue_workers(
-            &list,
-            &self.redis.prefix,
-            queue_name,
-            db,
-        ))
+        let target_db = self.redis.bullmq_options.db.unwrap_or(0) as u64;
+        let mut workers: Vec<QueueWorker> = clients
+            .into_iter()
+            .filter_map(|client| worker_from_client_map(client, target_db))
+            .collect();
+
+        workers.sort_by(|a, b| b.age_secs.cmp(&a.age_secs).then_with(|| a.id.cmp(&b.id)));
+        Ok(workers)
+    }
+
+    #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id, queue = %queue_name, range_minutes), err)]
+    pub async fn get_queue_metrics_service(
+        &self,
+        queue_name: &str,
+        range_minutes: u64,
+        user_id: &str,
+    ) -> Result<QueueMetrics> {
+        self.authorize(user_id, ConnectionRole::VIEWER).await?;
+        tracing::debug!("loading queue metrics via bullmq");
+
+        let clamped_range = range_minutes.clamp(1, 10_080);
+        let end = (clamped_range - 1) as i64;
+        let queue = self.redis.queue(queue_name).await?;
+
+        let (completed_raw, failed_raw, completed_jobs, failed_jobs) = tokio::try_join!(
+            queue.get_metrics("completed", 0, end),
+            queue.get_metrics("failed", 0, end),
+            queue.get_completed(0, 99),
+            queue.get_failed(0, 99),
+        )
+        .context("Failed to fetch queue metrics")?;
+
+        let completed = build_metric_series(completed_raw);
+        let failed = build_metric_series(failed_raw);
+        let metrics_enabled = completed.prev_ts > 0
+            || failed.prev_ts > 0
+            || completed.total_count > 0
+            || failed.total_count > 0
+            || !completed.data.is_empty()
+            || !failed.data.is_empty();
+
+        let total_window = completed.window_total + failed.window_total;
+        let error_rate_pct = if total_window > 0 {
+            (failed.window_total as f64 / total_window as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let mut recent_timings = Vec::with_capacity(completed_jobs.len() + failed_jobs.len());
+        for job in completed_jobs {
+            if let (Some(processed_on), Some(finished_on)) = (job.processed_on(), job.finished_on())
+            {
+                recent_timings.push(JobTimingPoint {
+                    id: job.id().to_string(),
+                    status: "completed".to_string(),
+                    finished_on,
+                    response_ms: processed_on.saturating_sub(job.timestamp()),
+                    process_ms: finished_on.saturating_sub(processed_on),
+                });
+            }
+        }
+        for job in failed_jobs {
+            if let (Some(processed_on), Some(finished_on)) = (job.processed_on(), job.finished_on())
+            {
+                recent_timings.push(JobTimingPoint {
+                    id: job.id().to_string(),
+                    status: "failed".to_string(),
+                    finished_on,
+                    response_ms: processed_on.saturating_sub(job.timestamp()),
+                    process_ms: finished_on.saturating_sub(processed_on),
+                });
+            }
+        }
+        recent_timings.sort_by_key(|p| p.finished_on);
+        if recent_timings.len() > 100 {
+            let drain = recent_timings.len() - 100;
+            recent_timings.drain(0..drain);
+        }
+
+        let response_samples: Vec<u64> = recent_timings.iter().map(|p| p.response_ms).collect();
+        let process_samples: Vec<u64> = recent_timings.iter().map(|p| p.process_ms).collect();
+
+        Ok(QueueMetrics {
+            queue_name: queue_name.to_string(),
+            range_minutes: clamped_range,
+            metrics_enabled,
+            completed,
+            failed,
+            error_rate_pct,
+            response_time: compute_timing_stats(&response_samples),
+            process_time: compute_timing_stats(&process_samples),
+            recent_timings,
+        })
     }
 }
 
@@ -263,66 +398,100 @@ fn split_addr(addr: &str) -> (String, String) {
     }
 }
 
-pub fn parse_queue_workers(list: &str, prefix: &str, queue_name: &str, db: u8) -> Vec<QueueWorker> {
-    let encoded_name = BASE64_STANDARD.encode(queue_name);
-    let unnamed = format!("{prefix}:{encoded_name}");
-    let named_prefix = format!("{unnamed}:w:");
-    let target_db = db as u64;
-    let mut workers = Vec::new();
-
-    for line in list.split(['\r', '\n']).filter(|l| !l.is_empty()) {
-        let mut fields: HashMap<&str, &str> = HashMap::new();
-        for pair in line.split(' ') {
-            if let Some((key, value)) = pair.split_once('=') {
-                fields.insert(key, value);
-            }
-        }
-
-        let client_db = fields
-            .get("db")
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(target_db);
-        if client_db != target_db {
-            continue;
-        }
-
-        let raw_name = fields.get("name").copied().unwrap_or_default();
-        if raw_name.is_empty() {
-            continue;
-        }
-
-        let worker_name = if raw_name == unnamed {
-            None
-        } else if let Some(suffix) = raw_name.strip_prefix(&named_prefix) {
-            (!suffix.is_empty()).then(|| suffix.to_string())
-        } else {
-            continue;
-        };
-
-        let addr = fields.get("addr").copied().unwrap_or_default().to_string();
-        let (ip, port) = split_addr(&addr);
-
-        workers.push(QueueWorker {
-            id: fields.get("id").copied().unwrap_or_default().to_string(),
-            addr,
-            ip,
-            port,
-            age_secs: fields
-                .get("age")
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(0),
-            idle_secs: fields
-                .get("idle")
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(0),
-            cmd: fields.get("cmd").copied().unwrap_or_default().to_string(),
-            flags: fields.get("flags").copied().unwrap_or_default().to_string(),
-            db: client_db,
-            raw_name: raw_name.to_string(),
-            worker_name,
-        });
+pub fn worker_from_client_map(
+    client: HashMap<String, String>,
+    target_db: u64,
+) -> Option<QueueWorker> {
+    let client_db = client
+        .get("db")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(target_db);
+    if client_db != target_db {
+        return None;
     }
 
-    workers.sort_by(|a, b| b.age_secs.cmp(&a.age_secs).then_with(|| a.id.cmp(&b.id)));
-    workers
+    let raw_name = client
+        .get("rawname")
+        .or_else(|| client.get("name"))
+        .cloned()
+        .unwrap_or_default();
+    let worker_name = raw_name
+        .split_once(":w:")
+        .map(|(_, suffix)| suffix)
+        .filter(|suffix| !suffix.is_empty())
+        .map(str::to_string);
+
+    let addr = client.get("addr").cloned().unwrap_or_default();
+    let (ip, port) = split_addr(&addr);
+
+    Some(QueueWorker {
+        id: client.get("id").cloned().unwrap_or_default(),
+        addr,
+        ip,
+        port,
+        age_secs: client
+            .get("age")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0),
+        idle_secs: client
+            .get("idle")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0),
+        cmd: client.get("cmd").cloned().unwrap_or_default(),
+        flags: client.get("flags").cloned().unwrap_or_default(),
+        db: client_db,
+        raw_name,
+        worker_name,
+    })
+}
+
+fn build_metric_series(raw: bullmq::types::Metrics) -> MetricSeries {
+    // BullMQ returns newest-first; reverse so charts plot oldest -> newest left-to-right.
+    let mut data = raw.data;
+    data.reverse();
+
+    let window_total: u64 = data.iter().sum();
+    let peak_per_min = data.iter().copied().max().unwrap_or(0);
+    let avg_per_min = if data.is_empty() {
+        0.0
+    } else {
+        window_total as f64 / data.len() as f64
+    };
+
+    MetricSeries {
+        total_count: raw.meta.count,
+        available_points: raw.count,
+        prev_ts: raw.meta.prev_ts,
+        prev_count: raw.meta.prev_count,
+        data,
+        window_total,
+        avg_per_min,
+        peak_per_min,
+    }
+}
+
+pub fn compute_timing_stats(samples: &[u64]) -> TimingStats {
+    if samples.is_empty() {
+        return TimingStats::default();
+    }
+
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let n = sorted.len();
+    let sum: u128 = sorted.iter().map(|&v| v as u128).sum();
+    let percentile = |p: f64| -> u64 {
+        let idx = ((n as f64 * p).ceil() as usize)
+            .saturating_sub(1)
+            .min(n - 1);
+        sorted[idx]
+    };
+
+    TimingStats {
+        sample_count: n,
+        avg_ms: sum as f64 / n as f64,
+        min_ms: sorted[0],
+        p50_ms: percentile(0.50),
+        p95_ms: percentile(0.95),
+        max_ms: sorted[n - 1],
+    }
 }

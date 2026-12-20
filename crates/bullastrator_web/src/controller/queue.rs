@@ -4,12 +4,18 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use bullastrator_core::{
-    services::queue::{QueueDetails, QueueWorker},
+    services::queue::{QueueDetails, QueueMetrics, QueueWorker},
     state::AppState,
 };
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub(crate) struct MetricsQuery {
+    range: Option<u64>,
+}
 
 pub(crate) async fn sync_queues(
     State(state): State<AppState>,
@@ -45,6 +51,21 @@ pub(crate) async fn queue_workers(
     Ok(Json(
         queue_service
             .get_queue_workers_service(&queue, &user.id)
+            .await?,
+    ))
+}
+
+pub(crate) async fn queue_metrics(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+    Query(query): Query<MetricsQuery>,
+) -> ApiResult<Json<QueueMetrics>> {
+    let queue_service = state.get_queue_service(&connection_id).await?;
+
+    Ok(Json(
+        queue_service
+            .get_queue_metrics_service(&queue, query.range.unwrap_or(60), &user.id)
             .await?,
     ))
 }

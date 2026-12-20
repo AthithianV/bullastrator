@@ -7,6 +7,7 @@ import { invokeWrapper } from "shared/helpers/invokeWrapper";
 import type {
   ConnectionWithQueue,
   QueueDetails,
+  QueueMetrics,
   QueueWorker,
   ReadQueueModel,
 } from "../interface/queue.types";
@@ -178,6 +179,52 @@ export const useGetQueueWorkers = (isEnabled: () => boolean = () => false) => {
     retry: false,
     refetchInterval: isEnabled() ? 5000 : false,
   }));
+};
+
+/**
+ * 🎣 Hook to fetch queue throughput and latency metrics.
+ * Calls the Rust command `get_queue_metrics`.
+ */
+export const useGetQueueMetrics = (
+  isEnabled: () => boolean = () => false,
+  rangeMinutes: () => number = () => 60,
+) => {
+  const queueState = useQueueState();
+
+  return createQuery(() => {
+    const range = rangeMinutes();
+    return {
+      queryKey: [
+        ...QUEUE_QUERY_KEY,
+        "QUEUE_METRICS",
+        queueState.connectionId,
+        queueState.queueName,
+        queueState.tabId,
+        range,
+      ],
+      queryFn: () =>
+        invokeWrapper<QueueMetrics>(
+          "get_queue_metrics",
+          {
+            connectionId: queueState.connectionId,
+            queueName: queueState.queueName,
+            rangeMinutes: range,
+          },
+          {
+            shouldToast: false,
+            errorMessage: "Failed to fetch queue metrics",
+            shouldLogResult: false,
+          },
+        ),
+      enabled:
+        isEnabled() &&
+        !!queueState.connectionId &&
+        !!queueState.queueName &&
+        tabStore.activeTab === queueState.tabId,
+      retry: false,
+      refetchInterval: isEnabled() ? 10_000 : false,
+    };
+  });
 };
 
 /**

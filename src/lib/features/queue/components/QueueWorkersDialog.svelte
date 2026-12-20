@@ -54,12 +54,15 @@
                     aria-label="Active Workers"
                 >
                     <Server class="h-4 w-4" />
+
                     {#if badgeCount > 0}
-                        <span
-                            class="text-[11px] font-mono leading-none text-muted-foreground"
+                        <Badge
+                            class="group relative h-5 min-w-5 overflow-hidden rounded-full px-0 font-mono tabular-nums transition-all"
                         >
-                            {badgeCount}
-                        </span>
+                            <span class="inline-flex items-center">
+                                {badgeCount}
+                            </span>
+                        </Badge>
                     {/if}
                 </Dialog.Trigger>
             {/snippet}
@@ -114,40 +117,40 @@
                     </p>
                 </div>
             {:else if workers.length > 0}
-                <table class="w-full text-left text-xs">
+                <table class="w-full text-left text-sm">
                     <thead
-                        class="sticky top-0 bg-muted/60 backdrop-blur-sm border-b border-border/50 text-muted-foreground"
+                        class="sticky top-0 bg-muted/60 backdrop-blur-sm border-b border-border/50 text-xs uppercase tracking-wide text-muted-foreground"
                     >
                         <tr>
-                            <th class="px-3 py-2 font-medium">Address</th>
-                            <th class="px-3 py-2 font-medium">Name</th>
-                            <th class="px-3 py-2 font-medium">Active For</th>
-                            <th class="px-3 py-2 font-medium">Idle</th>
-                            <th class="px-3 py-2 font-medium">Last Cmd</th>
-                            <th class="px-3 py-2 font-medium">Client ID</th>
+                            <th class="px-4 py-2.5 font-medium">Address</th>
+                            <th class="px-4 py-2.5 font-medium">Name</th>
+                            <th class="px-4 py-2.5 font-medium">Active For</th>
+                            <th class="px-4 py-2.5 font-medium">Idle</th>
+                            <th class="px-4 py-2.5 font-medium">Last Cmd</th>
+                            <th class="px-4 py-2.5 font-medium">Client ID</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border/30 font-mono">
                         {#each workers as worker (worker.id)}
                             <tr class="hover:bg-muted/30">
-                                <td class="px-3 py-2 text-foreground">
+                                <td class="px-4 py-2.5 text-foreground">
                                     {worker.addr || worker.ip || "-"}
                                 </td>
                                 <td
-                                    class="px-3 py-2 text-muted-foreground font-sans"
+                                    class="px-4 py-2.5 text-muted-foreground font-sans"
                                 >
                                     {worker.workerName || "—"}
                                 </td>
-                                <td class="px-3 py-2 text-foreground">
+                                <td class="px-4 py-2.5 text-foreground">
                                     {formatDuration(worker.ageSecs)}
                                 </td>
-                                <td class="px-3 py-2 text-muted-foreground">
+                                <td class="px-4 py-2.5 text-muted-foreground">
                                     {formatDuration(worker.idleSecs)}
                                 </td>
-                                <td class="px-3 py-2 text-muted-foreground">
+                                <td class="px-4 py-2.5 text-muted-foreground">
                                     {worker.cmd || "—"}
                                 </td>
-                                <td class="px-3 py-2 text-muted-foreground">
+                                <td class="px-4 py-2.5 text-muted-foreground">
                                     {worker.id || "—"}
                                 </td>
                             </tr>

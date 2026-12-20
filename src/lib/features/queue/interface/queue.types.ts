@@ -91,6 +91,46 @@ export interface QueueWorker {
   workerName?: string | null;
 }
 
+export interface MetricSeries {
+  totalCount: number;
+  availablePoints: number;
+  prevTs: number;
+  prevCount: number;
+  data: number[];
+  windowTotal: number;
+  avgPerMin: number;
+  peakPerMin: number;
+}
+
+export interface TimingStats {
+  sampleCount: number;
+  avgMs: number;
+  minMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+}
+
+export interface JobTimingPoint {
+  id: string;
+  status: "completed" | "failed";
+  finishedOn: number;
+  responseMs: number;
+  processMs: number;
+}
+
+export interface QueueMetrics {
+  queueName: string;
+  rangeMinutes: number;
+  metricsEnabled: boolean;
+  completed: MetricSeries;
+  failed: MetricSeries;
+  errorRatePct: number;
+  responseTime: TimingStats;
+  processTime: TimingStats;
+  recentTimings: JobTimingPoint[];
+}
+
 export interface ReadQueueWithCounts extends ReadQueueModel {
   counts: QueueJobCounts;
   details: QueueDetails;

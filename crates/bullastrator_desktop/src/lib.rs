@@ -148,6 +148,7 @@ pub fn run() {
             pause_queue,
             get_queue_details,
             get_queue_workers,
+            get_queue_metrics,
             // Tabs Commands
             create_tab,
             update_tab,
