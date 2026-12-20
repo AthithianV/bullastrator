@@ -399,3 +399,72 @@ async fn migration_preserves_existing_connection_grants_with_all_scopes() {
     assert_eq!(folder_scope, "ALL");
     assert_eq!(queue_scope, "ALL");
 }
+
+#[tokio::test]
+async fn global_admin_can_promote_and_demote_users_but_cannot_remove_last_admin() {
+    let ctx = setup().await;
+    let user_service = bullastrator_core::services::user::UserService::new(ctx.users.clone());
+
+    let admin = ctx
+        .users
+        .register("Admin", "admin@example.com", "hash")
+        .await
+        .unwrap();
+    let member = ctx
+        .users
+        .register("Member", "member@example.com", "hash")
+        .await
+        .unwrap();
+
+    // Non-global-admin cannot change global roles.
+    assert!(
+        user_service
+            .update_global_role(&member.id, &member.id, "GLOBAL_ADMIN")
+            .await
+            .is_err()
+    );
+    // Cannot demote the only global admin.
+    assert!(
+        user_service
+            .update_global_role(&admin.id, &admin.id, "USER")
+            .await
+            .is_err()
+    );
+    // Invalid role is rejected.
+    assert!(
+        user_service
+            .update_global_role(&admin.id, &member.id, "SUPERUSER")
+            .await
+            .is_err()
+    );
+
+    // Promote member to GLOBAL_ADMIN.
+    let promoted = user_service
+        .update_global_role(&admin.id, &member.id, "GLOBAL_ADMIN")
+        .await
+        .unwrap();
+    assert_eq!(promoted.role, "GLOBAL_ADMIN");
+    assert!(admin.is_first_user);
+    assert!(!promoted.is_first_user);
+
+    // Even with a second GLOBAL_ADMIN, the first user cannot be demoted.
+    assert!(
+        user_service
+            .update_global_role(&promoted.id, &admin.id, "USER")
+            .await
+            .is_err()
+    );
+    assert!(
+        user_service
+            .update_global_role(&admin.id, &admin.id, "USER")
+            .await
+            .is_err()
+    );
+
+    // Demoting the second (non-first) global admin succeeds.
+    let demoted = user_service
+        .update_global_role(&admin.id, &member.id, "USER")
+        .await
+        .unwrap();
+    assert_eq!(demoted.role, "USER");
+}
