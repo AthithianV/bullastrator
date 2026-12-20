@@ -89,7 +89,7 @@
         value={folder.id.toString()}
         class="border-b-0 last:border-b-0"
     >
-        {#if isWorkspaceAdmin && explorerStore.renameFolderId === folder.id}
+        {#if (isWorkspaceAdmin || folder.role === "EDITOR") && explorerStore.renameFolderId === folder.id}
             <CreateEditFolder
                 connectionId={folder.connectionId}
                 folderId={folder.id}

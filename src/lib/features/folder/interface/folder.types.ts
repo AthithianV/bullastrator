@@ -4,12 +4,14 @@ export interface ReadFolderModel {
   connectionId: string;
   title: string;
   id: string;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
 }
 
 export interface ReadFolderWithQueuesModel {
   connectionId: string;
   title: string;
   id: string;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
   queues: ReadQueueModel[];
 }
 

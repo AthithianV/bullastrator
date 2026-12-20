@@ -54,13 +54,6 @@
             (conn) => conn.id === folderState.connectionId,
         ),
     );
-    const canEdit = $derived(
-        !runtime.isWeb ||
-            session.data?.role === "GLOBAL_ADMIN" ||
-            (currentConnection !== undefined &&
-                currentConnection.role !== "VIEWER"),
-    );
-
     const isAllQueuesFolder = $derived(
         folderState.tabId === folderState.connectionId,
     );
@@ -79,6 +72,14 @@
     const queuesQuery = useGetAllQueuesByConnection(folderState.connectionId);
     const folderQueueQuery = useGetQueuesOfFolder();
     const folderQuery = useGetFolderById();
+
+    const canEdit = $derived(
+        !isAllQueuesFolder &&
+            (!runtime.isWeb ||
+                session.data?.role === "GLOBAL_ADMIN" ||
+                folderQuery.data?.role === "ADMIN" ||
+                folderQuery.data?.role === "EDITOR"),
+    );
 
     const { mutateAsync: reorderFolderQueues } = useReorderFolderQueues();
 

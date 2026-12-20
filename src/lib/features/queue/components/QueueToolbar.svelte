@@ -49,11 +49,12 @@
     const currentConnection = $derived(
         queuesQuery.data?.find((conn) => conn.id === queueState.connectionId),
     );
+    const queueDetailsQuery = useGetQueuesDetails();
     const canEdit = $derived(
         !runtime.isWeb ||
             session.data?.role === "GLOBAL_ADMIN" ||
-            (currentConnection !== undefined &&
-                currentConnection.role !== "VIEWER"),
+            queueDetailsQuery.data?.role === "ADMIN" ||
+            queueDetailsQuery.data?.role === "EDITOR",
     );
 
     const { mutateAsync: retryJob, isPending: isRetrying } = useRetryJob();
@@ -63,7 +64,6 @@
     const refetchJobQuery = useRefetchJobsinQueue();
     const jobsQuery = useGetJobsInQueues();
 
-    const queueDetailsQuery = useGetQueuesDetails();
     const pauseQueueQuery = usePauseQueue();
 
     let allJobInSelectedState = $derived(

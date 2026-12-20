@@ -27,6 +27,9 @@
             session.data?.role === "GLOBAL_ADMIN" ||
             activeWorkspace.data?.role === "ADMIN",
     );
+    const canEditFolder = $derived(
+        isWorkspaceAdmin || folder.role === "EDITOR",
+    );
 
     const { mutateAsync: createTab } = useCreateTab();
     const { mutateAsync: deleteFolder } = useDeleteFolder();
@@ -118,7 +121,7 @@
     </div>
 {/snippet}
 
-{#if isWorkspaceAdmin && !isAllQueuesFolder}
+{#if canEditFolder && !isAllQueuesFolder}
     <ContextMenu.Root>
         <ContextMenu.Trigger>
             {#snippet child({ props })}

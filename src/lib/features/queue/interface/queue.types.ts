@@ -7,6 +7,8 @@ export interface ConnectionWithQueue {
   color: string;
   isSyncing?: boolean;
   role?: "ADMIN" | "EDITOR" | "VIEWER";
+  folderScope?: "SELECTED" | "ALL";
+  queueScope?: "SELECTED" | "ALL";
   queues: ReadQueueModel[];
 }
 
@@ -14,6 +16,7 @@ export interface ReadQueueModel {
   id: string;
   connectionId: string;
   queueName: string;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
 }
 
 export interface CreateQueueModel {
@@ -75,6 +78,7 @@ export interface QueueDetails {
   version: string;
   prefix: string;
   activeWorkers?: number;
+  role?: "ADMIN" | "EDITOR" | "VIEWER";
 }
 
 export interface QueueWorker {

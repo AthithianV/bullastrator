@@ -26,6 +26,7 @@ export const USER_ROUTES: Record<string, WebCommand> = {
       offset: args.offset,
       limit: args.limit,
       search: args.search,
+      connectionId: args.connectionId,
     }),
   },
   create_user_role: {
