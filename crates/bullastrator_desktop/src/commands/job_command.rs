@@ -1,7 +1,7 @@
 use bullastrator_core::{
     models::job::{
         AddJobModel, JobDetails, JobFilterType, JobSearchResult, JobStatus, QueueJobCounts,
-        RetryJobStatus, RetryStrategy,
+        RetryJobStatus,
     },
     services::job::JobService,
     state::AppState,
@@ -149,12 +149,11 @@ pub async fn retry_failed_jobs(
     queue_name: String,
     connection_id: String,
     job_ids: Vec<String>,
-    strategy: RetryStrategy,
     retry_job_status: RetryJobStatus,
 ) -> Result<Vec<String>, String> {
     let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
-        .retry_failed_jobs_service(queue_name, job_ids, strategy, &retry_job_status)
+        .retry_failed_jobs_service(queue_name, job_ids, &retry_job_status)
         .await
         .map_err(|error| error.to_string())
 }
@@ -164,12 +163,56 @@ pub async fn retry_all_failed_jobs(
     state: State<'_, AppState>,
     queue_name: String,
     connection_id: String,
-    strategy: RetryStrategy,
     retry_job_status: RetryJobStatus,
 ) -> Result<String, String> {
     let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
     service
-        .retry_all_failed_jobs_service(queue_name, strategy, &retry_job_status)
+        .retry_all_failed_jobs_service(queue_name, &retry_job_status)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn retry_filtered_jobs(
+    state: State<'_, AppState>,
+    queue_name: String,
+    connection_id: String,
+    filters: Vec<JobFilterType>,
+    retry_job_status: RetryJobStatus,
+) -> Result<String, String> {
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    service
+        .retry_filtered_jobs_service(queue_name, filters, &retry_job_status)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn promote_filtered_jobs(
+    state: State<'_, AppState>,
+    queue_name: String,
+    connection_id: String,
+    filters: Vec<JobFilterType>,
+) -> Result<String, String> {
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    service
+        .promote_filtered_jobs_service(queue_name, filters)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[command]
+pub async fn delete_filtered_jobs(
+    state: State<'_, AppState>,
+    queue_name: String,
+    connection_id: String,
+    status: JobStatus,
+    filters: Vec<JobFilterType>,
+    remove_children: bool,
+) -> Result<String, String> {
+    let service = service(&state, &connection_id, ConnectionRole::EDITOR).await?;
+    service
+        .delete_filtered_jobs_service(queue_name, status, filters, remove_children)
         .await
         .map_err(|error| error.to_string())
 }
