@@ -1,3 +1,4 @@
+pub mod audit_log;
 pub mod connection;
 pub mod folder;
 pub mod folder_queue;
@@ -11,6 +12,7 @@ pub mod user_role;
 pub mod workspace;
 pub mod workspace_members;
 
+pub use audit_log::{AuditLog, AuditLogPage, AuditLogQuery, CreateAuditLog};
 pub use connection::{
     Connection, ConnectionDetails, ConnectionRole, CreateConnection, UpdateConnection,
 };
