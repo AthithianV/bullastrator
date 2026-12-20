@@ -192,10 +192,14 @@ pub(crate) async fn role_options(
         .get("search")
         .map(String::as_str)
         .filter(|value| !value.trim().is_empty());
+    let connection_id = query
+        .get("connectionId")
+        .map(String::as_str)
+        .filter(|value| !value.trim().is_empty());
     Ok(Json(
         state
             .roles
-            .options(entity_type, user_id, search, offset, limit)
+            .options(entity_type, user_id, search, connection_id, offset, limit)
             .await?,
     ))
 }

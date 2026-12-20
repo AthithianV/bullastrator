@@ -25,9 +25,10 @@ pub(crate) async fn list_jobs(
     Query(query): Query<JobSearchRequest>,
 ) -> ApiResult<Json<JobSearchResult>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::VIEWER,
     )
@@ -51,9 +52,10 @@ pub(crate) async fn get_job(
     Query(query): Query<JobStatusQuery>,
 ) -> ApiResult<Json<Option<bullastrator_core::models::job::JobDetails>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::VIEWER,
     )
@@ -70,9 +72,10 @@ pub(crate) async fn job_logs(
     Path((connection_id, queue, job_id)): Path<(String, String, String)>,
 ) -> ApiResult<Json<Vec<String>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::VIEWER,
     )
@@ -87,9 +90,10 @@ pub(crate) async fn add_jobs(
     Json(jobs): Json<Vec<AddJobModel>>,
 ) -> ApiResult<Json<Vec<String>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -125,9 +129,10 @@ pub(crate) async fn job_data(
     Json(r): Json<JobDataRequest>,
 ) -> ApiResult<Json<Vec<serde_json::Value>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::VIEWER,
     )
@@ -159,9 +164,22 @@ pub(crate) async fn job_counts(
         ConnectionRole::VIEWER,
     )
     .await?;
+    let mut allowed_names = Vec::new();
+    for name in &r.queue_names {
+        if state
+            .connections
+            .authorize_queue(&connection_id, name, &user.id, ConnectionRole::VIEWER)
+            .await
+            .is_ok()
+        {
+            allowed_names.push(name.as_str());
+        }
+    }
+    if allowed_names.is_empty() {
+        return Ok(Json(vec![]));
+    }
     Ok(Json(
-        s.get_job_count_in_queue_service(r.queue_names.iter().map(String::as_str).collect())
-            .await?,
+        s.get_job_count_in_queue_service(allowed_names).await?,
     ))
 }
 
@@ -172,9 +190,10 @@ pub(crate) async fn update_job(
     Json(r): Json<UpdateJobRequest>,
 ) -> ApiResult<Json<String>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -209,9 +228,10 @@ pub(crate) async fn retry_jobs(
     Json(r): Json<RetryJobsRequest>,
 ) -> ApiResult<Json<Vec<String>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -257,9 +277,10 @@ pub(crate) async fn promote_jobs(
     Json(r): Json<JobIdsRequest>,
 ) -> ApiResult<Json<Vec<String>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -297,9 +318,10 @@ pub(crate) async fn delete_jobs(
     Json(r): Json<DeleteJobsRequest>,
 ) -> ApiResult<Json<Vec<String>>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -340,9 +362,10 @@ pub(crate) async fn retry_all(
     Json(r): Json<RetryAllRequest>,
 ) -> ApiResult<Json<String>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -377,9 +400,10 @@ pub(crate) async fn retry_filtered(
     Json(r): Json<RetryFilteredRequest>,
 ) -> ApiResult<Json<String>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -417,9 +441,10 @@ pub(crate) async fn promote_filtered(
     Json(r): Json<PromoteFilteredRequest>,
 ) -> ApiResult<Json<String>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -455,9 +480,10 @@ pub(crate) async fn delete_filtered(
 ) -> ApiResult<Json<String>> {
     let status_label = r.state.redis_key_suffix().to_string();
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -495,9 +521,10 @@ pub(crate) async fn promote_all(
     Path((connection_id, queue)): Path<(String, String)>,
 ) -> ApiResult<Json<String>> {
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
@@ -531,9 +558,10 @@ pub(crate) async fn delete_state(
 ) -> ApiResult<Json<String>> {
     let status_label = r.state.redis_key_suffix().to_string();
     let redis_connection = state.get_redis_connection(&connection_id).await?;
-    let s = JobService::for_user(
+    let s = JobService::for_queue_user(
         &redis_connection,
         &state.connections,
+        &queue,
         &user.id,
         ConnectionRole::EDITOR,
     )
