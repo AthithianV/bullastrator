@@ -522,6 +522,38 @@ impl WorkspaceRepository {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             r#"
+            DELETE FROM user_folder_roles
+            WHERE user_id = ?
+              AND folder_id IN (
+                SELECT f.id FROM folders f
+                JOIN connections c ON c.id = f.connection_id
+                WHERE c.workspace_id = ?
+              )
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            DELETE FROM user_queue_roles
+            WHERE user_id = ?
+              AND queue_id IN (
+                SELECT q.id FROM queues q
+                JOIN connections c ON c.id = q.connection_id
+                WHERE c.workspace_id = ?
+              )
+            "#,
+        )
+        .bind(user_id)
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
             DELETE FROM user_connection_roles
             WHERE user_id = ?
               AND connection_id IN (
