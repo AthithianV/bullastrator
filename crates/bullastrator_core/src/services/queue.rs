@@ -65,6 +65,7 @@ impl QueueService {
             .await
             .map_err(|error| anyhow::anyhow!("Connection failed: {error:#}"))?;
         let pattern = format!("{}:*:meta", self.redis.prefix);
+        let key_prefix = format!("{}:", self.redis.prefix);
         let mut cursor = 0_u64;
         let mut names = std::collections::HashSet::new();
         loop {
@@ -76,13 +77,22 @@ impl QueueService {
                 .arg(5000)
                 .query_async(&mut *connection)
                 .await?;
+            let mut batch_names = Vec::new();
             for key in keys {
                 if let Some(name) = key
-                    .strip_prefix(&format!("{}:", self.redis.prefix))
+                    .strip_prefix(&key_prefix)
                     .and_then(|v| v.strip_suffix(":meta"))
                 {
-                    names.insert(name.to_string());
+                    if names.insert(name.to_string()) {
+                        batch_names.push(name.to_string());
+                    }
                 }
+            }
+            if !batch_names.is_empty() {
+                batch_names.sort();
+                self.repository
+                    .sync_all_queues(&self.redis.connection_id, &batch_names, false)
+                    .await?;
             }
             cursor = next;
             if cursor == 0 {

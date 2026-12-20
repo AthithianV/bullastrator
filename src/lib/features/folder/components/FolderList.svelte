@@ -80,7 +80,7 @@
             connectionId: connectionId,
             params: QueueState.getDefaultParams(connectionId, queueName),
         });
-        queueStore.setActiveNode(queueId);
+        queueStore.selectQueue(queueId, connectionId);
     }
 </script>
 

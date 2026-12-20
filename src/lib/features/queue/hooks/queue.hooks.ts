@@ -7,6 +7,8 @@ import { invokeWrapper } from "shared/helpers/invokeWrapper";
 import type { ConnectionWithQueue, QueueDetails, ReadQueueModel } from "../interface/queue.types";
 import { confirmAction } from "$lib/shared/helpers/confirmAction";
 import { tabStore } from "tabs/store/tabStore.svelte";
+import { useCreateTab } from "tabs/hooks/tab.hooks";
+import { FOLDER_QUERY_KEY } from "folder/hooks/folder.hooks.svelte";
 
 // Define the unique key for the connections list
 export const QUEUE_QUERY_KEY = ["queue"];
@@ -19,6 +21,7 @@ export const QUEUE_QUERY_KEY = ["queue"];
  */
 export const useSyncAllQueues = () => {
   const queryClient = useQueryClient();
+  const { mutate: createTab } = useCreateTab();
 
   return createMutation(() => ({
     mutationFn: async (connectionId: string) =>
@@ -34,8 +37,19 @@ export const useSyncAllQueues = () => {
     onMutate: (connectionId: string) => {
       queueStore.isSyncing = true;
       queueStore.connectionOnSync = connectionId;
+      createTab({
+        id: connectionId,
+        title: "All Queues",
+        connectionId,
+        params: {
+          type: "FOLDER",
+          folderId: connectionId,
+          folderName: "All Queues",
+          connectionId,
+        },
+      });
     },
-    onSettled: () => {
+    onSettled: (_data, _error, connectionId) => {
       queueStore.isSyncing = false;
       queueStore.connectionOnSync = null;
       queryClient.invalidateQueries({
@@ -43,6 +57,12 @@ export const useSyncAllQueues = () => {
       });
       queryClient.invalidateQueries({
         queryKey: ["connections"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [...FOLDER_QUERY_KEY, "list", connectionId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [...FOLDER_QUERY_KEY, "queues", connectionId],
       });
     },
     retry: false,
@@ -150,7 +170,7 @@ export const useGetAllQueues = () => {
     queryFn: () => invokeWrapper<ConnectionWithQueue[]>("get_all_queues_by_workspace"),
     refetchInterval: (query) =>
       queueStore.isSyncing || query.state.data?.some((conn) => conn.isSyncing)
-        ? 5000
+        ? 2000
         : false,
     placeholderData: (previousData) => previousData,
     staleTime: 0,

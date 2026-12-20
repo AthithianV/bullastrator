@@ -11,6 +11,7 @@ import { TAB_QUERY_KEY, useSetActiveTab } from "tabs/hooks/tab.hooks";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { tabStore } from "$lib/features/tabs/store/tabStore.svelte";
 import type { ReadTabModel } from "tabs/interface/tab.types";
+import { queueStore } from "queue/store/queueStore.svelte";
 
 // Unique keys for caching
 export const FOLDER_QUERY_KEY = ["folder"];
@@ -85,15 +86,21 @@ export const useGetFolderById = () => {
  */
 export const useGetQueuesOfFolder = () => {
   let folderState = useFolderState();
-  return createQuery(() => ({
-    queryKey: [...FOLDER_QUERY_KEY, "queues", folderState.tabId],
-    queryFn: () =>
-      invokeWrapper<ReadQueueWithCounts[]>("get_queues_for_folder", {
-        folderId: folderState.tabId,
-      }),
-    enabled: !!folderState.tabId && folderState.tabId === tabStore.activeTab,
-    refetchInterval: false,
-  }));
+  return createQuery(() => {
+    const isAllQueuesSyncing =
+      folderState.tabId === folderState.connectionId &&
+      queueStore.isConnectionSyncing(folderState.connectionId);
+
+    return {
+      queryKey: [...FOLDER_QUERY_KEY, "queues", folderState.tabId],
+      queryFn: () =>
+        invokeWrapper<ReadQueueWithCounts[]>("get_queues_for_folder", {
+          folderId: folderState.tabId,
+        }),
+      enabled: !!folderState.tabId && folderState.tabId === tabStore.activeTab,
+      refetchInterval: isAllQueuesSyncing ? 2000 : false,
+    };
+  });
 };
 
 // --- MUTATION HOOKS (WRITE) ---
@@ -183,6 +190,9 @@ export const useDeleteFolder = () => {
         [deletedFolderId],
         tabs,
       );
+      if (queueStore.activeFolderId === deletedFolderId) {
+        queueStore.clearSelection();
+      }
       queryClient.setQueryData(TAB_QUERY_KEY, remaining);
       queryClient.setQueryData([...TAB_QUERY_KEY, "ACTIVE_TAB"], nextId);
       queryClient.invalidateQueries({ queryKey: FOLDER_QUERY_KEY });

@@ -154,6 +154,9 @@ export const useDeleteConnection = () => {
         deletedTabIds,
         tabs,
       );
+      if (queueStore.activeConnectionId === deletedConnectionId) {
+        queueStore.clearSelection();
+      }
 
       queryClient.setQueryData(TAB_QUERY_KEY, remaining);
       queryClient.setQueryData([...TAB_QUERY_KEY, "ACTIVE_TAB"], nextId);

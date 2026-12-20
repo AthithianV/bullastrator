@@ -37,7 +37,6 @@ impl QueueRepository {
             .bind(Uuid::new_v4().to_string())
             .bind(connection_id)
             .bind(name)
-            .bind(name)
             .execute(&mut *tx)
             .await?;
         }

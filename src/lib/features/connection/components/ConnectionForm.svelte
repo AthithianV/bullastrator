@@ -93,9 +93,7 @@
                     );
 
                     if (confirmation) {
-                        syncQuery.mutateAsync(connection.id);
-                        queueStore.isSyncing = true;
-                        queueStore.connectionOnSync = connection.id;
+                        void syncQuery.mutateAsync(connection.id);
                     }
                 } catch (error: any) {
                     const msg = error.message || "";
