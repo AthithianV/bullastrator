@@ -171,7 +171,7 @@ impl BullmqDriver for BullmqV5Driver {
     ) -> (
         &'static str,
         Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>,
-        Box<dyn Fn(&str, bool) -> Vec<String> + Send + Sync>, // Args generator
+        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>,       // Args generator
     ) {
         (
             REPROCESS_JOB_SCRIPT,
@@ -188,15 +188,10 @@ impl BullmqDriver for BullmqV5Driver {
                     format!("{}marker", p),     // KEYS[8]
                 ]
             }),
-            Box::new(|job_id, to_front| {
+            Box::new(|job_id| {
                 vec![
-                    job_id.to_string(), // ARGV[1] Job ID
-                    if to_front {
-                        // ARGV[2] LPUSH for LIFO, RPUSH for FIFO
-                        "LPUSH".to_string()
-                    } else {
-                        "RPUSH".to_string()
-                    },
+                    job_id.to_string(),         // ARGV[1] Job ID
+                    "LPUSH".to_string(),        // ARGV[2] Default FIFO push
                     "failedReason".to_string(), // ARGV[3]
                     "failed".to_string(),       // ARGV[4]
                     "0".to_string(),            // ARGV[5]
@@ -211,7 +206,7 @@ impl BullmqDriver for BullmqV5Driver {
     ) -> (
         &'static str,                                               // Script to reprocess a job
         Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>, // Key generator
-        Box<dyn Fn(&str, bool) -> Vec<String> + Send + Sync>,       // Args generator
+        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>,             // Args generator
     ) {
         (
             REPROCESS_JOB_SCRIPT,
@@ -228,15 +223,10 @@ impl BullmqDriver for BullmqV5Driver {
                     format!("{}marker", p),     // KEYS[8]
                 ]
             }),
-            Box::new(|job_id, to_front| {
+            Box::new(|job_id| {
                 vec![
-                    job_id.to_string(), // ARGV[1] Job ID
-                    if to_front {
-                        // ARGV[2] LPUSH for LIFO, RPUSH for FIFO
-                        "LPUSH".to_string()
-                    } else {
-                        "RPUSH".to_string()
-                    },
+                    job_id.to_string(),        // ARGV[1] Job ID
+                    "LPUSH".to_string(),       // ARGV[2] Default FIFO push
                     "returnvalue".to_string(), // ARGV[3]
                     "completed".to_string(),   // ARGV[4]
                     "0".to_string(),           // ARGV[5]

@@ -2,12 +2,12 @@ use anyhow::{Context, Result};
 use deadpool_redis::Connection;
 use redis::{AsyncCommands, Script};
 use serde_json::{Value, to_string};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::bull_drivers::bullmq_driver_v5::BullmqV5Driver;
 use crate::bull_drivers::driver_registry::BullmqDriver;
 use crate::models::job::{AddJobModel, Job, JobDataResponse, JobStatus, RetryJobStatus};
-use crate::models::job::{JobDetails, JobFilterType, JobSearchResult, RetryStrategy};
+use crate::models::job::{JobDetails, JobFilterType, JobSearchResult};
 
 use crate::models::job::QueueJobCounts;
 use crate::services::RedisConnection;
@@ -645,7 +645,6 @@ impl JobService {
         &self,
         queue_name: String,
         job_ids: Vec<String>,
-        strategy: RetryStrategy,
         retry_job_status: &RetryJobStatus,
     ) -> Result<Vec<String>> {
         let mut redis_conn = self
@@ -673,13 +672,7 @@ impl JobService {
 
             for job_id in chunk {
                 let keys = key_gen(&self.prefix, &queue_name, job_id);
-                let args = arg_gen(
-                    job_id,
-                    match strategy {
-                        RetryStrategy::ToBack => false,
-                        RetryStrategy::ToFront => true,
-                    },
-                );
+                let args = arg_gen(job_id);
 
                 let mut invocation = script.prepare_invoke();
 
@@ -705,13 +698,16 @@ impl JobService {
         Ok(all_results)
     }
 
-    #[tracing::instrument(skip_all, err)]
-    pub async fn retry_all_failed_jobs_service(
+    async fn collect_matching_job_ids(
         &self,
-        queue_name: String,
-        strategy: RetryStrategy,
-        retry_job_status: &RetryJobStatus,
-    ) -> Result<String> {
+        queue_name: &str,
+        status: JobStatus,
+        filters: &[JobFilterType],
+    ) -> Result<Vec<String>> {
+        if filters.is_empty() {
+            anyhow::bail!("At least one filter is required for filtered bulk actions");
+        }
+
         let mut redis_conn = self
             .connection_pool
             .pool
@@ -719,34 +715,163 @@ impl JobService {
             .await
             .context("Connection Failed!")?;
 
-        let raw_prefix = self.prefix.trim_end_matches(':');
-        let job_status = retry_job_status.redis_key_suffix();
-        let failed_key = format!("{}:{}:{}", raw_prefix, queue_name, job_status);
-        let chunk_size = 1000;
-        let mut total_retried = 0;
+        let prefix = &self.prefix;
+        let job_prefix = format!("{}:{}:", prefix, queue_name);
 
-        loop {
-            // 1. Fetch a batch of IDs (Always 0 to chunk_size because the list shrinks!)
-            let job_ids: Vec<String> = redis_conn.zrange(&failed_key, 0, chunk_size - 1).await?;
+        let mut target_id: Option<&str> = None;
+        let mut data_kw = String::new();
+        let mut reason_kw = String::new();
 
-            if job_ids.is_empty() {
-                break; // No more jobs to retry
+        for filter in filters {
+            match filter {
+                JobFilterType::JobId(id) => {
+                    if !id.is_empty() {
+                        target_id = Some(id.as_str());
+                    }
+                }
+                JobFilterType::Keyword(kw) => data_kw = kw.clone(),
+                JobFilterType::FailedReason(reason) => reason_kw = reason.clone(),
             }
-
-            // 2. Reuse your existing pipeline logic
-            let _ = self
-                .retry_failed_jobs_service(
-                    queue_name.clone(),
-                    job_ids.clone(),
-                    strategy.clone(),
-                    retry_job_status,
-                )
-                .await?;
-
-            total_retried += job_ids.len();
         }
 
-        Ok(format!("Successfully retried {} jobs", total_retried))
+        // Fast path: direct JobId lookup (also validates accompanying filters).
+        if let Some(id) = target_id {
+            let is_in_state = self
+                .check_if_job_exists_in_a_status(prefix, queue_name, id, status, &mut redis_conn)
+                .await?;
+            if !is_in_state {
+                return Ok(Vec::new());
+            }
+
+            let job_key = format!("{}{}", job_prefix, id);
+            let (failed_reason, data): (Option<String>, Option<String>) = redis::cmd("HMGET")
+                .arg(&job_key)
+                .arg("failedReason")
+                .arg("data")
+                .query_async(&mut *redis_conn)
+                .await?;
+
+            if !reason_kw.is_empty()
+                && !failed_reason
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&reason_kw))
+            {
+                return Ok(Vec::new());
+            }
+
+            if !data_kw.is_empty()
+                && !data
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&data_kw))
+            {
+                return Ok(Vec::new());
+            }
+
+            return Ok(vec![id.to_string()]);
+        }
+
+        if data_kw.is_empty() && reason_kw.is_empty() {
+            anyhow::bail!("At least one non-empty filter is required for filtered bulk actions");
+        }
+
+        let is_zset = match status {
+            JobStatus::Wait | JobStatus::Active | JobStatus::Paused => "0",
+            _ => "1",
+        };
+
+        let (script_content, key_gen) = self.bull_driver.search();
+        let script = Script::new(script_content);
+        script
+            .load_async(&mut *redis_conn)
+            .await
+            .context("Failed to load search script")?;
+        let key = key_gen(prefix, queue_name, status);
+
+        let batch_size = 500_usize;
+        let mut cursor = 0_usize;
+        let mut seen = HashSet::new();
+        let mut matched = Vec::new();
+
+        loop {
+            let end = cursor + batch_size - 1;
+            let result: Vec<redis::Value> = script
+                .key(&key)
+                .arg(is_zset)
+                .arg(cursor)
+                .arg(end)
+                .arg(&job_prefix)
+                .arg(&data_kw)
+                .arg(&reason_kw)
+                .invoke_async(&mut redis_conn)
+                .await?;
+
+            let matched_ids: Vec<String> = redis::from_redis_value(&result[0])?;
+            let actual_scanned_count: usize = redis::from_redis_value(&result[1])?;
+
+            if actual_scanned_count == 0 {
+                break;
+            }
+
+            let hit_match_limit = matched_ids.len() >= 50;
+            for id in matched_ids {
+                if seen.insert(id.clone()) {
+                    matched.push(id);
+                }
+            }
+
+            if actual_scanned_count < batch_size && !hit_match_limit {
+                break;
+            }
+
+            cursor += actual_scanned_count;
+        }
+
+        Ok(matched)
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    pub async fn retry_all_failed_jobs_service(
+        &self,
+        queue_name: String,
+        retry_job_status: &RetryJobStatus,
+    ) -> Result<String> {
+        let job_status = retry_job_status.redis_key_suffix();
+        let queue = self.connection_pool.queue(&queue_name).await?;
+        let count = match retry_job_status {
+            RetryJobStatus::Failed => queue.get_failed_count().await?,
+            RetryJobStatus::Completed => queue.get_completed_count().await?,
+        };
+        queue
+            .retry_jobs(job_status, 1000, None)
+            .await
+            .context("Failed to retry jobs")?;
+        Ok(format!("Successfully retried {} jobs", count))
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    pub async fn retry_filtered_jobs_service(
+        &self,
+        queue_name: String,
+        filters: Vec<JobFilterType>,
+        retry_job_status: &RetryJobStatus,
+    ) -> Result<String> {
+        let status = match retry_job_status {
+            RetryJobStatus::Failed => JobStatus::Failed,
+            RetryJobStatus::Completed => JobStatus::Completed,
+        };
+        let job_ids = self
+            .collect_matching_job_ids(&queue_name, status, &filters)
+            .await?;
+
+        if job_ids.is_empty() {
+            return Ok("No matching jobs found to retry".to_string());
+        }
+
+        let results = self
+            .retry_failed_jobs_service(queue_name, job_ids, retry_job_status)
+            .await?;
+        let retried = results.iter().filter(|r| r.as_str() == "1").count();
+        Ok(format!("Successfully retried {} matching jobs", retried))
     }
 
     #[tracing::instrument(skip_all, err)]
@@ -805,33 +930,33 @@ impl JobService {
 
     #[tracing::instrument(skip_all, err)]
     pub async fn promote_all_jobs_service(&self, queue_name: String) -> Result<String> {
-        let mut redis_conn = self
-            .connection_pool
-            .pool
-            .get()
+        let queue = self.connection_pool.queue(&queue_name).await?;
+        let count = queue.get_delayed_count().await?;
+        queue
+            .promote_jobs(1000)
             .await
-            .context("Connection Failed!")?;
+            .context("Failed to promote delayed jobs")?;
 
-        let raw_prefix = self.prefix.trim_end_matches(':');
-        let delayed_key = format!("{}:{}:delayed", raw_prefix, queue_name);
-        let chunk_size = 1000;
-        let mut total_retried = 0;
+        Ok(format!("Successfully promoted {} jobs", count))
+    }
 
-        loop {
-            let job_ids: Vec<String> = redis_conn.zrange(&delayed_key, 0, chunk_size - 1).await?;
+    #[tracing::instrument(skip_all, err)]
+    pub async fn promote_filtered_jobs_service(
+        &self,
+        queue_name: String,
+        filters: Vec<JobFilterType>,
+    ) -> Result<String> {
+        let job_ids = self
+            .collect_matching_job_ids(&queue_name, JobStatus::Delayed, &filters)
+            .await?;
 
-            if job_ids.is_empty() {
-                break;
-            }
-
-            let _ = self
-                .promote_jobs_service(queue_name.clone(), job_ids.clone())
-                .await?;
-
-            total_retried += job_ids.len();
+        if job_ids.is_empty() {
+            return Ok("No matching jobs found to promote".to_string());
         }
 
-        Ok(format!("Successfully retried {} jobs", total_retried))
+        let results = self.promote_jobs_service(queue_name, job_ids).await?;
+        let promoted = results.iter().filter(|r| r.as_str() == "0").count();
+        Ok(format!("Successfully promoted {} matching jobs", promoted))
     }
 
     #[tracing::instrument(skip_all, err)]
@@ -899,6 +1024,22 @@ impl JobService {
         state: JobStatus, // "failed", "completed", "delayed", "wait"
         remove_children: bool,
     ) -> Result<String> {
+        let suffix = state.redis_key_suffix();
+
+        if !remove_children {
+            let queue = self.connection_pool.queue(&queue_name).await?;
+            let deleted = queue
+                .clean(0, 0, suffix)
+                .await
+                .context("Failed to delete jobs")?;
+
+            return Ok(format!(
+                "Successfully deleted {} jobs from {}",
+                deleted.len(),
+                suffix
+            ));
+        }
+
         let mut redis_conn = self
             .connection_pool
             .pool
@@ -908,10 +1049,6 @@ impl JobService {
 
         let raw_prefix = self.prefix.trim_end_matches(':');
         let prefix = format!("{}:{}:", raw_prefix, queue_name);
-
-        // Determine the key for the state
-        let suffix = state.redis_key_suffix();
-
         let target_key = format!("{}{}", prefix, suffix);
 
         let chunk_size = 1000;
@@ -932,22 +1069,47 @@ impl JobService {
             }
 
             // 2. Call the bulk delete logic
-            // For now, we call the service we just wrote (which works, but less efficient to reconnect repeatedly)
-            let _ = self
-                .delete_jobs_service(queue_name.clone(), job_ids.clone(), remove_children)
+            let results = self
+                .delete_jobs_service(queue_name.clone(), job_ids, remove_children)
                 .await?;
 
-            total_deleted += job_ids.len();
-            // Safety Break: If we deleted 0 (shouldn't happen if list was not empty), break loop
-            if job_ids.is_empty() {
+            let deleted_in_batch = results.iter().filter(|r| r.as_str() == "1").count();
+            total_deleted += deleted_in_batch;
+            if deleted_in_batch == 0 {
                 break;
             }
         }
 
         Ok(format!(
             "Successfully deleted {} jobs from {}",
-            total_deleted,
-            state.redis_key_suffix()
+            total_deleted, suffix
+        ))
+    }
+
+    #[tracing::instrument(skip_all, err)]
+    pub async fn delete_filtered_jobs_service(
+        &self,
+        queue_name: String,
+        state: JobStatus,
+        filters: Vec<JobFilterType>,
+        remove_children: bool,
+    ) -> Result<String> {
+        let suffix = state.redis_key_suffix().to_string();
+        let job_ids = self
+            .collect_matching_job_ids(&queue_name, state, &filters)
+            .await?;
+
+        if job_ids.is_empty() {
+            return Ok(format!("No matching jobs found in {}", suffix));
+        }
+
+        let results = self
+            .delete_jobs_service(queue_name, job_ids, remove_children)
+            .await?;
+        let deleted = results.iter().filter(|r| r.as_str() == "1").count();
+        Ok(format!(
+            "Successfully deleted {} matching jobs from {}",
+            deleted, suffix
         ))
     }
 }

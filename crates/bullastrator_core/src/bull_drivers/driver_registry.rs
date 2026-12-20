@@ -11,7 +11,7 @@ use crate::{
 pub type QueueKeysFn = Box<dyn Fn(&str, &str) -> Vec<String> + Send + Sync>;
 pub type QueueJobKeysFn = Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>;
 pub type QueuePauseKeysFn = Box<dyn Fn(&str, &str, bool) -> Vec<String> + Send + Sync>;
-pub type RetryArgsFn = Box<dyn Fn(&str, bool) -> Vec<String> + Send + Sync>;
+pub type RetryArgsFn = Box<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 pub type QueueJobKeyFn = Box<dyn Fn(&str, &str, &str) -> String + Send + Sync>;
 pub type QueueSearchKeysFn = Box<dyn Fn(&str, &str, JobStatus) -> Vec<String> + Send + Sync>;
 
