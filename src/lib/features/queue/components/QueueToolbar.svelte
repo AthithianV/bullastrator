@@ -5,6 +5,7 @@
     import {
         ArrowBigUpDash,
         Asterisk,
+        Filter,
         Pause,
         Play,
         RefreshCcw,
@@ -70,6 +71,7 @@
     );
 
     let hasSelection = $derived(queueState.active.selectedJobIds.length > 0);
+    let hasFilters = $derived(queueState.searchFilters.length > 0);
     let hasJobsInState = $derived(allJobInSelectedState > 0);
     let toolbarElement = $state<HTMLElement | null>(null);
 
@@ -81,11 +83,11 @@
         canEdit: () => canEdit,
         onPromoteSelected: () => {
             if (canEdit && queueState.currentStatus === "delayed")
-                void promoteJobs(false);
+                void promoteJobs("selected");
         },
         onPromoteAll: () => {
             if (canEdit && queueState.currentStatus === "delayed")
-                void promoteJobs(true);
+                void promoteJobs("all");
         },
         onRetrySelected: () => {
             if (
@@ -94,8 +96,7 @@
                     queueState.currentStatus === "completed")
             ) {
                 void retryJob({
-                    strategy: "ToBack",
-                    isAll: false,
+                    mode: "selected",
                     retryJobStatus: queueState.currentStatus,
                 });
             }
@@ -107,19 +108,18 @@
                     queueState.currentStatus === "completed")
             ) {
                 void retryJob({
-                    strategy: "ToBack",
-                    isAll: true,
+                    mode: "all",
                     retryJobStatus: queueState.currentStatus,
                 });
             }
         },
         onDeleteSelected: () => {
             if (canEdit && queueState.currentStatus !== "active")
-                void deleteJobs(false);
+                void deleteJobs("selected");
         },
         onDeleteAll: () => {
             if (canEdit && queueState.currentStatus !== "active")
-                void deleteJobs(true);
+                void deleteJobs("all");
         },
         onRefresh: () => void refetchJobQuery(),
         onPause: () => {
@@ -152,13 +152,13 @@
                         isLoading={isPromoting}
                         isDisabled={!hasSelection}
                         isDropdownDisabled={!hasJobsInState}
-                        onclick={() => promoteJobs(false)}
+                        onclick={() => promoteJobs("selected")}
                         title="Promote selected jobs"
                         shortcut={globalStore.shortcut("T")}
                     >
                         {#snippet menuContent()}
                             <DropdownMenu.Item
-                                onclick={() => promoteJobs(false)}
+                                onclick={() => promoteJobs("selected")}
                                 disabled={!hasSelection}
                             >
                                 <ArrowBigUpDash class="mr-2 h-4" />
@@ -169,9 +169,16 @@
                                     {globalStore.shortcut("T")}
                                 </kbd>
                             </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                                onclick={() => promoteJobs("filtered")}
+                                disabled={!hasFilters || !hasJobsInState}
+                            >
+                                <Filter class="mr-2 h-4" />
+                                <span>Promote Filtered</span>
+                            </DropdownMenu.Item>
                             <DropdownMenu.Separator />
                             <DropdownMenu.Item
-                                onclick={() => promoteJobs(true)}
+                                onclick={() => promoteJobs("all")}
                                 disabled={!hasJobsInState}
                             >
                                 <Asterisk class="mr-2 h-4" />
@@ -194,8 +201,7 @@
                         isDropdownDisabled={!hasJobsInState}
                         onclick={() =>
                             retryJob({
-                                strategy: "ToBack",
-                                isAll: false,
+                                mode: "selected",
                                 retryJobStatus: queueState.currentStatus,
                             })}
                         title="Retry selected jobs"
@@ -205,8 +211,7 @@
                             <DropdownMenu.Item
                                 onclick={() =>
                                     retryJob({
-                                        strategy: "ToBack",
-                                        isAll: false,
+                                        mode: "selected",
                                         retryJobStatus:
                                             queueState.currentStatus,
                                     })}
@@ -222,13 +227,26 @@
                                 </kbd>
                             </DropdownMenu.Item>
 
+                            <DropdownMenu.Item
+                                onclick={() =>
+                                    retryJob({
+                                        mode: "filtered",
+                                        retryJobStatus:
+                                            queueState.currentStatus,
+                                    })}
+                                disabled={!hasFilters || !hasJobsInState}
+                                class="flex items-center gap-2"
+                            >
+                                <Filter class="h-4" />
+                                <span>Retry Filtered</span>
+                            </DropdownMenu.Item>
+
                             <DropdownMenu.Separator />
 
                             <DropdownMenu.Item
                                 onclick={() =>
                                     retryJob({
-                                        strategy: "ToBack",
-                                        isAll: true,
+                                        mode: "all",
                                         retryJobStatus:
                                             queueState.currentStatus,
                                     })}
@@ -255,14 +273,14 @@
                         isLoading={isDeleting}
                         isDisabled={!hasSelection}
                         isDropdownDisabled={!hasJobsInState}
-                        onclick={() => deleteJobs(false)}
+                        onclick={() => deleteJobs("selected")}
                         title="Delete selected jobs"
                         shortcut={"Del"}
                         class="text-red-500 hover:text-red-600"
                     >
                         {#snippet menuContent()}
                             <DropdownMenu.Item
-                                onclick={() => deleteJobs(false)}
+                                onclick={() => deleteJobs("selected")}
                                 disabled={!hasSelection}
                             >
                                 <Trash2 class="h-4 w-4 text-red-500" />
@@ -272,9 +290,16 @@
                                 </span>
                                 <kbd class="text-xs opacity-70">{"Del"}</kbd>
                             </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                                onclick={() => deleteJobs("filtered")}
+                                disabled={!hasFilters || !hasJobsInState}
+                            >
+                                <Filter class="h-4 w-4 text-red-500" />
+                                <span>Delete Filtered</span>
+                            </DropdownMenu.Item>
                             <DropdownMenu.Separator />
                             <DropdownMenu.Item
-                                onclick={() => deleteJobs(true)}
+                                onclick={() => deleteJobs("all")}
                                 class="flex justify-between"
                             >
                                 <Shredder class="text-red-500 h-4 w-4" />
