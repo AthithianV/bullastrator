@@ -1,4 +1,6 @@
-use bullastrator_core::{models::folder::ReadQueueWithCounts, state::AppState};
+use bullastrator_core::{
+    models::folder::ReadQueueWithCounts, services::audit_log::AuditEvent, state::AppState,
+};
 use bullastrator_storage::models::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 use tauri::{State, command};
 
@@ -17,11 +19,29 @@ pub async fn create_folder(
     data: CreateFolder,
 ) -> Result<Folder, String> {
     let user_id = user_id(&state).await?;
-    state
+    let folder = state
         .folders
         .create(&user_id, data)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&folder.connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.create",
+            resource_type: "folder",
+            resource_id: Some(&folder.id),
+            summary: format!("Created folder {}", folder.title),
+            metadata: Some(serde_json::json!({ "folderName": folder.title })),
+            source: "desktop",
+        })
+        .await;
+    Ok(folder)
 }
 
 #[command]
@@ -57,22 +77,59 @@ pub async fn update_folder(
     title: String,
 ) -> Result<Folder, String> {
     let user_id = user_id(&state).await?;
-    state
+    let folder = state
         .folders
         .update(&id, &user_id, UpdateFolder { title })
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&folder.connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.update",
+            resource_type: "folder",
+            resource_id: Some(&folder.id),
+            summary: format!("Renamed folder to {}", folder.title),
+            metadata: Some(serde_json::json!({ "folderName": folder.title })),
+            source: "desktop",
+        })
+        .await;
+    Ok(folder)
 }
 
 #[command]
 pub async fn delete_folder(state: State<'_, AppState>, id: String) -> Result<String, String> {
     let user_id = user_id(&state).await?;
+    let existing = state.folders.get(&id, &user_id).await.ok().flatten();
     state
         .folders
         .delete(&id, &user_id)
         .await
-        .map(|_| "Folder deleted successfully".to_owned())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    let title = existing.as_ref().map(|f| f.title.as_str()).unwrap_or(&id);
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: existing.as_ref().map(|f| f.connection_id.as_str()),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.delete",
+            resource_type: "folder",
+            resource_id: Some(&id),
+            summary: format!("Deleted folder {}", title),
+            metadata: None,
+            source: "desktop",
+        })
+        .await;
+    Ok("Folder deleted successfully".to_owned())
 }
 
 #[command]
@@ -82,11 +139,37 @@ pub async fn toggle_queue_in_folder(
     queue_id: String,
 ) -> Result<bool, String> {
     let user_id = user_id(&state).await?;
-    state
+    let existing = state.folders.get(&folder_id, &user_id).await.ok().flatten();
+    let added = state
         .folders
         .toggle_queue(&folder_id, &queue_id, &user_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: existing.as_ref().map(|f| f.connection_id.as_str()),
+            connection_name: None,
+            queue_name: None,
+            action: "folder.toggle_queue",
+            resource_type: "folder",
+            resource_id: Some(&folder_id),
+            summary: format!(
+                "{} queue in folder {}",
+                if added { "Added" } else { "Removed" },
+                existing
+                    .as_ref()
+                    .map(|f| f.title.as_str())
+                    .unwrap_or(&folder_id)
+            ),
+            metadata: Some(serde_json::json!({ "queueId": queue_id, "added": added })),
+            source: "desktop",
+        })
+        .await;
+    Ok(added)
 }
 
 #[command]

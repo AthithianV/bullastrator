@@ -1,4 +1,4 @@
-use bullastrator_core::state::AppState;
+use bullastrator_core::{services::audit_log::AuditEvent, state::AppState};
 use bullastrator_storage::models::{CreateWorkspace, UpdateWorkspace, Workspace};
 use tauri::{State, command};
 
@@ -17,11 +17,29 @@ pub async fn create_workspace(
     data: CreateWorkspace,
 ) -> Result<Workspace, String> {
     let user_id = user_id(&state).await?;
-    state
+    let workspace = state
         .workspaces
         .create(&user_id, data)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: Some(&workspace.id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.create",
+            resource_type: "workspace",
+            resource_id: Some(&workspace.id),
+            summary: format!("Created workspace {}", workspace.name),
+            metadata: Some(serde_json::json!({ "workspaceName": workspace.name })),
+            source: "desktop",
+        })
+        .await;
+    Ok(workspace)
 }
 
 #[command]
@@ -77,19 +95,57 @@ pub async fn update_workspace(
     data: UpdateWorkspace,
 ) -> Result<Workspace, String> {
     let user_id = user_id(&state).await?;
-    state
+    let workspace = state
         .workspaces
         .update(&id, &user_id, data)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: Some(&workspace.id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.update",
+            resource_type: "workspace",
+            resource_id: Some(&workspace.id),
+            summary: format!("Updated workspace {}", workspace.name),
+            metadata: Some(serde_json::json!({ "workspaceName": workspace.name })),
+            source: "desktop",
+        })
+        .await;
+    Ok(workspace)
 }
 
 #[command]
 pub async fn delete_workspace(state: State<'_, AppState>, id: String) -> Result<u64, String> {
     let user_id = user_id(&state).await?;
-    state
+    let existing = state.workspaces.get(&id, &user_id).await.ok().flatten();
+    let deleted = state
         .workspaces
         .delete(&id, &user_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    let name = existing.as_ref().map(|w| w.name.as_str()).unwrap_or(&id);
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.delete",
+            resource_type: "workspace",
+            resource_id: Some(&id),
+            summary: format!("Deleted workspace {}", name),
+            metadata: None,
+            source: "desktop",
+        })
+        .await;
+    Ok(deleted)
 }

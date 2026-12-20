@@ -8,6 +8,7 @@ const MIN_WINDOW_HEIGHT: f64 = 600.0;
 
 pub mod commands;
 
+pub use commands::audit_log_command::*;
 pub use commands::connection_command::*;
 pub use commands::folder_command::*;
 pub use commands::job_command::*;
@@ -188,6 +189,9 @@ pub fn run() {
             // Settings Commands
             set_app_zoom,
             show_main_window,
+            // Audit Log Commands
+            get_audit_logs,
+            clear_audit_logs,
         ])
         .run(tauri::generate_context!())
     {

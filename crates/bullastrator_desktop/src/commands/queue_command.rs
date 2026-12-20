@@ -1,3 +1,4 @@
+use bullastrator_core::services::audit_log::AuditEvent;
 use bullastrator_core::services::queue::{QueueDetails, QueueMetrics, QueueWorker};
 use bullastrator_core::state::AppState;
 use bullastrator_storage::models::{ConnectionWithQueues, Queue};
@@ -22,11 +23,28 @@ pub async fn sync_all_queue_names(
         .get_queue_service(&connection_id)
         .await
         .map_err(|error| error.to_string())?;
-    service
+    let queues = service
         .sync_queues(&user_id)
         .await
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: None,
+            action: "queue.sync",
+            resource_type: "queue",
+            resource_id: None,
+            summary: format!("Synced {} queue(s)", queues.len()),
+            metadata: Some(serde_json::json!({ "discoveredCount": queues.len() })),
+            source: "desktop",
+        })
+        .await;
+    Ok(())
 }
 
 #[command]
@@ -69,10 +87,36 @@ pub async fn pause_queue(
         .get_queue_service(&connection_id)
         .await
         .map_err(|error| error.to_string())?;
-    service
+    let result = service
         .pause_queue_service(&queue_name, should_pause, &user_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: Some(&queue_name),
+            action: if should_pause {
+                "queue.pause"
+            } else {
+                "queue.resume"
+            },
+            resource_type: "queue",
+            resource_id: Some(&queue_name),
+            summary: format!(
+                "{} queue {}",
+                if should_pause { "Paused" } else { "Resumed" },
+                queue_name
+            ),
+            metadata: Some(serde_json::json!({ "paused": should_pause })),
+            source: "desktop",
+        })
+        .await;
+    Ok(result)
 }
 
 #[command]
