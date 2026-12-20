@@ -286,13 +286,11 @@ export const usePromoteJobs = () => {
       };
 
       let message: string;
-      let typedConfirm: string | undefined;
       if (mode === "filtered") {
         if (queueState.searchFilters.length === 0) {
           throw new Error("Apply at least one filter before promoting filtered jobs");
         }
         message = `This action cannot be reverted. Are you sure you want to promote all delayed jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
-        typedConfirm = "PROMOTE FILTERED";
       } else {
         const count =
           mode === "all"
@@ -301,11 +299,10 @@ export const usePromoteJobs = () => {
         message = `This action cannot be reverted. Are you sure want to promote ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
       }
 
-      const confirmation = await confirmAction(
-        message,
-        { title: "Promote", kind: "warning" },
-        typedConfirm,
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Promote",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
@@ -363,27 +360,23 @@ export const useDeleteJobs = () => {
       };
 
       let message: string;
-      let typedConfirm: string | undefined;
       if (mode === "filtered") {
         if (queueState.searchFilters.length === 0) {
           throw new Error("Apply at least one filter before deleting filtered jobs");
         }
         message = `This action cannot be reverted. Are you sure you want to delete all ${queueState.currentStatus} jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
-        typedConfirm = "DELETE FILTERED";
       } else {
         const count =
           mode === "all"
             ? queueState.jobCounts[queueState.currentStatus]
             : queueState.active.selectedJobIds.length;
         message = `This action cannot be reverted. Are you sure want to delete ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
-        typedConfirm = mode === "all" ? `DELETE ALL ${count} JOBS` : undefined;
       }
 
-      const confirmation = await confirmAction(
-        message,
-        { title: "Delete job(s)", kind: "warning" },
-        typedConfirm,
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Delete job(s)",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
@@ -575,27 +568,23 @@ export const useRetryJob = () => {
       };
 
       let message: string;
-      let typedConfirm: string | undefined;
       if (mode === "filtered") {
         if (queueState.searchFilters.length === 0) {
           throw new Error("Apply at least one filter before retrying filtered jobs");
         }
         message = `This action cannot be reverted. Are you sure you want to retry all ${payload.retryJobStatus} jobs matching (${formatFilterSummary(queueState.searchFilters)})?`;
-        typedConfirm = "RETRY FILTERED";
       } else {
         const count =
           mode === "all"
             ? queueState.jobCounts[queueState.currentStatus]
             : queueState.active.selectedJobIds.length;
         message = `This action cannot be reverted. Are you sure want to retry ${mode === "all" ? "all" : "selected"} (${count}) jobs? `;
-        typedConfirm = mode === "all" ? `RETRY ALL ${count} JOBS` : undefined;
       }
 
-      const confirmation = await confirmAction(
-        message,
-        { title: "Retry", kind: "warning" },
-        typedConfirm,
-      );
+      const confirmation = await confirmAction(message, {
+        title: "Retry",
+        kind: "warning",
+      });
 
       if (!confirmation) throw new Error("Cancelled");
 
