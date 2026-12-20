@@ -59,7 +59,6 @@ export const JOB_ROUTES: Record<string, WebCommand> = {
       `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/retry`,
     body: (args) => ({
       jobIds: args.jobIds,
-      strategy: args.strategy,
       status: args.retryJobStatus,
     }),
   },
@@ -67,7 +66,16 @@ export const JOB_ROUTES: Record<string, WebCommand> = {
     method: "POST",
     path: (args) =>
       `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/retry-all`,
-    body: (args) => ({ strategy: args.strategy, status: args.retryJobStatus }),
+    body: (args) => ({ status: args.retryJobStatus }),
+  },
+  retry_filtered_jobs: {
+    method: "POST",
+    path: (args) =>
+      `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/retry-filtered`,
+    body: (args) => ({
+      filters: args.filters,
+      status: args.retryJobStatus,
+    }),
   },
   promote_jobs: {
     method: "POST",
@@ -79,6 +87,12 @@ export const JOB_ROUTES: Record<string, WebCommand> = {
     method: "POST",
     path: (args) =>
       `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/promote-all`,
+  },
+  promote_filtered_jobs: {
+    method: "POST",
+    path: (args) =>
+      `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/promote-filtered`,
+    body: (args) => ({ filters: args.filters }),
   },
   delete_jobs: {
     method: "POST",
@@ -95,6 +109,16 @@ export const JOB_ROUTES: Record<string, WebCommand> = {
       `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/delete-state`,
     body: (args) => ({
       state: args.status,
+      removeChildren: args.removeChildren ?? false,
+    }),
+  },
+  delete_filtered_jobs: {
+    method: "POST",
+    path: (args) =>
+      `/connections/${id(args.connectionId, "connectionId")}/queues/${id(args.queueName, "queueName")}/jobs/delete-filtered`,
+    body: (args) => ({
+      state: args.status,
+      filters: args.filters,
       removeChildren: args.removeChildren ?? false,
     }),
   },
