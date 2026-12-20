@@ -21,7 +21,6 @@ export interface UpdateJobPayload {
 
 export interface RetryJobPayload {
   jobIds?: string[];
-  strategy: "ToBack" | "ToFront";
   connectionId: string;
   queueName: string;
   retryJobStatus: "failed" | "completed";
