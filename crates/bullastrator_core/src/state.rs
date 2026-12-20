@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use crate::services::{
-    RedisConnection, folder::FolderService, queue::QueueService, tab::TabService,
-    user::UserService, workspace::WorkspaceService,
+    RedisConnection, audit_log::AuditLogService, folder::FolderService, queue::QueueService,
+    tab::TabService, user::UserService, workspace::WorkspaceService,
 };
 use crate::utils::redis_connection::create_redis_connection;
 use bullastrator_storage::models::CreateWorkspace;
 use bullastrator_storage::repositories::{
-    ConnectionRepository, FolderRepository, QueueRepository, TabRepository, UserRepository,
-    UserRoleRepository, WorkspaceRepository,
+    AuditLogRepository, ConnectionRepository, FolderRepository, QueueRepository, TabRepository,
+    UserRepository, UserRoleRepository, WorkspaceRepository,
 };
 use sqlx::SqlitePool;
 use tokio::sync::RwLock;
@@ -26,6 +26,7 @@ pub struct AppState {
     pub workspaces: WorkspaceService,
     pub tabs: TabService,
     pub folders: FolderService,
+    pub audit_logs: AuditLogService,
     pub settings: ServerSettings,
 }
 
@@ -65,13 +66,23 @@ impl AppState {
 
         let tabs = TabService::new(TabRepository::new(pool.clone()), workspaces.clone());
 
+        let user_repo = UserRepository::new(pool.clone());
+        let connection_repo = ConnectionRepository::new(pool.clone());
+        let audit_logs = AuditLogService::new(
+            AuditLogRepository::new(pool.clone()),
+            user_repo.clone(),
+            connection_repo.clone(),
+            workspaces.clone(),
+        );
+
         Ok(Self {
-            users: UserService::new(UserRepository::new(pool.clone())),
+            users: UserService::new(user_repo),
             roles: UserRoleRepository::new(pool.clone()),
             connections: connections.clone(),
             workspaces: workspaces.clone(),
             tabs: tabs.clone(),
             folders: FolderService::new(FolderRepository::new(pool.clone()), connections, tabs),
+            audit_logs,
             db: pool,
             redis_connections,
             queue_services,
