@@ -41,6 +41,41 @@ impl FromStr for ConnectionRole {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Display)]
+pub enum AccessScope {
+    #[strum(to_string = "SELECTED")]
+    SELECTED,
+
+    #[strum(to_string = "ALL")]
+    ALL,
+}
+
+impl AccessScope {
+    pub fn from_string(scope: &str) -> Result<Self, WorkspacePermissionError> {
+        scope.parse()
+    }
+}
+
+impl FromStr for AccessScope {
+    type Err = WorkspacePermissionError;
+
+    fn from_str(scope: &str) -> Result<Self, WorkspacePermissionError> {
+        match scope.trim().to_ascii_uppercase().as_str() {
+            "SELECTED" => Some(Self::SELECTED),
+            "ALL" => Some(Self::ALL),
+            _ => None,
+        }
+        .ok_or_else(|| WorkspacePermissionError::InvalidRole(format!("Invalid access scope: {scope}")))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionAccess {
+    pub role: ConnectionRole,
+    pub folder_scope: AccessScope,
+    pub queue_scope: AccessScope,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {

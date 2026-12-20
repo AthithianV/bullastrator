@@ -39,6 +39,12 @@ pub enum WorkspacePermissionError {
     #[error("You do not have access to this connection")]
     NoConnectionAccess,
 
+    #[error("You do not have access to this folder")]
+    NoFolderAccess,
+
+    #[error("You do not have access to this queue")]
+    NoQueueAccess,
+
     #[error("Insufficient permissions: {required} role required, but you have {actual}")]
     InsufficientRole { required: String, actual: String },
 
