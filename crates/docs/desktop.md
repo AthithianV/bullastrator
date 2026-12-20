@@ -214,13 +214,13 @@
 
 ### Retry Failed Jobs
 - **Command:** `retry_failed_jobs`
-- **Params:** `queue_name: String`, `connection_id: String`, `job_ids: Vec<String>`, `strategy: RetryStrategy`, `retry_job_status: RetryJobStatus`
+- **Params:** `queue_name: String`, `connection_id: String`, `job_ids: Vec<String>`, `retry_job_status: RetryJobStatus`
 - **Returns:** `Result<Vec<String>, String>`
 - **Description:** Retries or reprocesses selected failed or completed jobs.
 
 ### Retry All Failed Jobs
 - **Command:** `retry_all_failed_jobs`
-- **Params:** `queue_name: String`, `connection_id: String`, `strategy: RetryStrategy`, `retry_job_status: RetryJobStatus`
+- **Params:** `queue_name: String`, `connection_id: String`, `retry_job_status: RetryJobStatus`
 - **Returns:** `Result<String, String>`
 - **Description:** Retries or reprocesses all jobs in the failed or completed state.
 
