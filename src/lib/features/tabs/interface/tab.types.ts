@@ -1,5 +1,8 @@
+import type { AuditTabParams } from "../../audit/interface/audit.types";
 import type { FolderTabParams } from "../../folder/interface/folder.types";
 import type { QueueTabParams } from "queue/interface/queue.types";
+
+export type TabParams = QueueTabParams | FolderTabParams | AuditTabParams;
 
 export interface ReadTabModel {
   id: string;
@@ -7,7 +10,7 @@ export interface ReadTabModel {
   connectionId: string | null;
 
   title: string;
-  params: QueueTabParams | FolderTabParams;
+  params: TabParams;
 
   isActive: boolean;
   isDirty: boolean;
@@ -25,7 +28,7 @@ export interface CreateTabModel {
   connectionId?: string | null;
 
   title: string;
-  params: QueueTabParams | FolderTabParams;
+  params: TabParams;
 
   isPreview?: boolean | null;
 }
