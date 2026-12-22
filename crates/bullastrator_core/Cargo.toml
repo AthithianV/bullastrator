@@ -45,3 +45,10 @@ aes-gcm = { workspace = true }
 base64 = { workspace = true }
 keyring = { workspace = true }
 rand = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.8", features = ["async_tokio"] }
+
+[[bench]]
+name = "jobs_read"
+harness = false

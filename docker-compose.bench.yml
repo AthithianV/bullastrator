@@ -1,0 +1,8 @@
+# Dedicated Redis for `cargo bench`. Port 6390 on purpose: the benches delete
+# every `bench:*` key while seeding, so they must never touch your dev Redis.
+services:
+  redis-bench:
+    image: redis:7-alpine
+    ports:
+      - "6390:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]

@@ -165,6 +165,7 @@ Bullastrator is under active development. The [`docs/`](docs/PLAN_0_GENERAL.md) 
 | 8 | [Worker Orchestration](docs/PLAN_8_WORKER_ORCHESTRATION.md) | Live worker discovery, lifecycle controls, and BullMQ Flows | 📅 Planned |
 | 9 | [Testing & Release](docs/PLAN_9_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
 | 10 | [Search & Monitoring](docs/PLAN_10_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
+| 11 | [Performance Benchmarks](docs/PLAN_11_BENCHMARKS.md) | Criterion benches against a real Redis, speed and RAM | 👉 In progress |
 
 See also [Inspiration & Prior Art](docs/INSPIRATION.md).
 
