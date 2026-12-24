@@ -44,6 +44,7 @@ pub trait BullmqDriver: Send + Sync {
 
     // -- Monitoring --
     fn get_counts(&self) -> &'static str;
+    fn get_metrics(&self) -> (&'static str, QueueJobKeysFn);
 
     fn search(&self) -> (&'static str, QueueSearchKeysFn);
     fn get(&self) -> (&'static str, QueueJobKeyFn);
