@@ -10,7 +10,7 @@ use crate::bull_drivers::driver_registry::BullmqDriver;
 use crate::models::job::{JobOptions, JobStatus};
 use crate::scripts::script_path::v5::{
     ADD_DELAYED_JOB_SCRIPT, ADD_JOB_SCRIPT, ADD_PRIORITIZED_JOB_SCRIPT, CLEAN_QUEUE_SCRIPT,
-    GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT,
+    GET_JOB_COUNT_SCRIPT, GET_JOB_DATA_SCRIPT, GET_JOB_LOGS, GET_JOB_SCRIPT, GET_METRICS_SCRIPT,
     PAUSE_QUEUE_SCRIPT, PROMOTE_JOB_SCRIPT, REMOVE_JOB_SCRIPT, REPROCESS_JOB_SCRIPT,
     SEARCH_JOB_SCRIPT, UPDATE_JOB_DATA_SCRIPT,
 };
@@ -366,6 +366,24 @@ impl BullmqDriver for BullmqV5Driver {
                     format!("{}{}", base, set_name), // KEYS[1]: The specific set (e.g., 'completed')
                     format!("{}events", base),       // KEYS[2]: Events stream for 'cleaned' event
                     format!("{}repeat", base),       // KEYS[3]: Repeatable jobs metadata
+                ]
+            }),
+        )
+    }
+
+    fn get_metrics(
+        &self,
+    ) -> (
+        &'static str,
+        Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>,
+    ) {
+        (
+            GET_METRICS_SCRIPT,
+            Box::new(|prefix, queue_name, metric_type| {
+                let base = format!("{}:{}:", prefix, queue_name);
+                vec![
+                    format!("{}metrics:{}", base, metric_type), // KEYS[1]: metrics hash
+                    format!("{}metrics:{}:data", base, metric_type), // KEYS[2]: metrics list
                 ]
             }),
         )

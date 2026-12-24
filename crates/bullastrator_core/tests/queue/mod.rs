@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use bullastrator_core::services::queue::{
-    compute_timing_stats, parse_queue_workers_from_client_list, worker_from_client_map,
+    compute_timing_stats, parse_job_timing_point, parse_queue_workers_from_client_list,
+    parse_raw_metrics, worker_from_client_map,
 };
 
 #[test]
@@ -74,4 +75,75 @@ id=5 addr=10.0.0.5:40005 age=90 idle=0 flags=N db=0 name= cmd=ping\n";
     assert_eq!(workers[1].id, "1");
     assert_eq!(workers[1].worker_name, None);
     assert_eq!(workers[1].raw_name, "bull:ZW1haWxz");
+}
+
+#[test]
+fn parse_raw_metrics_reverses_series_and_handles_missing_fields() {
+    let raw = redis::Value::Array(vec![
+        redis::Value::Array(vec![
+            redis::Value::BulkString(b"42".to_vec()),
+            redis::Value::BulkString(b"1700000000".to_vec()),
+            redis::Value::Nil,
+        ]),
+        redis::Value::Array(vec![
+            redis::Value::BulkString(b"5".to_vec()),
+            redis::Value::BulkString(b"2".to_vec()),
+            redis::Value::Int(8),
+        ]),
+        redis::Value::Int(12),
+    ]);
+
+    let series = parse_raw_metrics(raw);
+    assert_eq!(series.total_count, 42);
+    assert_eq!(series.prev_ts, 1_700_000_000);
+    assert_eq!(series.prev_count, 0);
+    assert_eq!(series.available_points, 12);
+    // Reversed from newest-first [5, 2, 8] -> oldest-first [8, 2, 5]
+    assert_eq!(series.data, vec![8, 2, 5]);
+    assert_eq!(series.window_total, 15);
+    assert_eq!(series.peak_per_min, 8);
+    assert!((series.avg_per_min - 5.0).abs() < f64::EPSILON);
+
+    let empty = parse_raw_metrics(redis::Value::Nil);
+    assert_eq!(empty.total_count, 0);
+    assert_eq!(empty.available_points, 0);
+    assert!(empty.data.is_empty());
+    assert_eq!(empty.avg_per_min, 0.0);
+}
+
+#[test]
+fn parse_job_timing_point_computes_durations_and_skips_incomplete_jobs() {
+    let point = parse_job_timing_point(
+        "job-1".into(),
+        "completed",
+        (
+            Some("1000".into()),
+            Some("1150".into()),
+            Some("1400".into()),
+        ),
+    )
+    .unwrap();
+    assert_eq!(point.id, "job-1");
+    assert_eq!(point.status, "completed");
+    assert_eq!(point.finished_on, 1400);
+    assert_eq!(point.response_ms, 150);
+    assert_eq!(point.process_ms, 250);
+
+    // Missing processedOn or finishedOn should be skipped
+    assert!(
+        parse_job_timing_point(
+            "job-2".into(),
+            "failed",
+            (Some("1000".into()), None, Some("1400".into()))
+        )
+        .is_none()
+    );
+    assert!(
+        parse_job_timing_point(
+            "job-3".into(),
+            "failed",
+            (Some("1000".into()), Some("1100".into()), None)
+        )
+        .is_none()
+    );
 }

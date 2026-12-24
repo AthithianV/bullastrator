@@ -2,26 +2,23 @@ use bullastrator_core::state::AppState;
 use bullastrator_core::utils::keychain::initialize_encryption_key;
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_log::{RotationStrategy, Target, TargetKind, log::LevelFilter};
 
+#[cfg(debug_assertions)]
 fn build_log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    let mut builder = tauri_plugin_log::Builder::new()
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind, log::LevelFilter};
+
+    tauri_plugin_log::Builder::new()
         .clear_targets()
         .target(Target::new(TargetKind::Stdout))
         .target(Target::new(TargetKind::LogDir { file_name: None }))
+        .target(Target::new(TargetKind::Webview))
         .rotation_strategy(RotationStrategy::KeepSome(5))
         .max_file_size(5_000_000)
         .level(LevelFilter::Info)
         .level_for("bullastrator_core", LevelFilter::Debug)
         .level_for("bullastrator_lib", LevelFilter::Debug)
-        .level_for("bullmq", LevelFilter::Debug);
-
-    #[cfg(debug_assertions)]
-    {
-        builder = builder.target(Target::new(TargetKind::Webview));
-    }
-
-    builder.build()
+        .level_for("bullmq", LevelFilter::Debug)
+        .build()
 }
 
 const MIN_WINDOW_WIDTH: f64 = 900.0;
@@ -64,8 +61,11 @@ pub fn run() {
         }
     };
 
-    if let Err(error) = tauri::Builder::default()
-        .plugin(build_log_plugin())
+    let builder = tauri::Builder::default();
+    #[cfg(debug_assertions)]
+    let builder = builder.plugin(build_log_plugin());
+
+    if let Err(error) = builder
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
         .on_window_event(|window, event| {
@@ -83,6 +83,7 @@ pub fn run() {
             for arg in args {
                 if arg.starts_with("bullastrator://") {
                     // Logic to process the URL (Refactor this into a helper function)
+                    #[cfg(debug_assertions)]
                     tauri_plugin_log::log::info!("Deep link ARG: {}", arg);
                 }
             }
@@ -135,13 +136,17 @@ pub fn run() {
 
             // let handle_clone = handle_for_deep_link.clone();
             handle_for_deep_link.deep_link().on_open_url(move |event| {
+                #[cfg(debug_assertions)]
                 for url in event.urls() {
                     tauri_plugin_log::log::info!("Deep link URL: {}", url);
                 }
+                #[cfg(not(debug_assertions))]
+                let _ = event.urls();
             });
 
             let args: Vec<String> = std::env::args().collect();
             if args.len() > 1 && args[1].starts_with("bullastrator://") {
+                #[cfg(debug_assertions)]
                 tauri_plugin_log::log::info!("Deep link ARG: {}", args[1]);
             }
 

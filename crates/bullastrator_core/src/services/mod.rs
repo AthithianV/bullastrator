@@ -52,7 +52,7 @@ impl RedisConnection {
         Ok(bullmq::Queue::with_options(queue_name, options).await?)
     }
 
-    pub async fn client_list(&self) -> anyhow::Result<String> {
+    pub async fn direct_connection(&self) -> anyhow::Result<redis::aio::MultiplexedConnection> {
         use anyhow::Context;
         use std::time::Duration;
 
@@ -61,10 +61,16 @@ impl RedisConnection {
         let config = redis::AsyncConnectionConfig::new()
             .set_connection_timeout(Duration::from_secs(5))
             .set_response_timeout(Duration::from_secs(10));
-        let mut conn = client
+        client
             .get_multiplexed_async_connection_with_config(&config)
             .await
-            .context("Failed to connect to Redis for CLIENT LIST")?;
+            .context("Failed to connect to Redis")
+    }
+
+    pub async fn client_list(&self) -> anyhow::Result<String> {
+        use anyhow::Context;
+
+        let mut conn = self.direct_connection().await?;
         redis::cmd("CLIENT")
             .arg("LIST")
             .query_async::<String>(&mut conn)

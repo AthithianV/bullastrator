@@ -12,9 +12,13 @@ async fn main() -> Result<()> {
 }
 
 fn init_tracing() {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        tracing_subscriber::EnvFilter::new("bullastrator_core=debug,bullastrator_web=debug")
-    });
+    let filter = match tracing_subscriber::EnvFilter::try_from_default_env() {
+        Ok(filter) => filter,
+        Err(_) if cfg!(debug_assertions) => {
+            tracing_subscriber::EnvFilter::new("bullastrator_core=debug,bullastrator_web=debug")
+        }
+        Err(_) => return,
+    };
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(true)
