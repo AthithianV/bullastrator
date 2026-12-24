@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -263,22 +264,21 @@ impl QueueService {
 
         let (meta,): (HashMap<String, String>,) = pipe.query_async(&mut redis_conn).await?;
 
-        let worker_count = match self.redis.queue(queue_name).await {
-            Ok(queue) => {
-                let target_db = self.redis.bullmq_options.db.unwrap_or(0) as u64;
-                queue
-                    .get_workers()
-                    .await
-                    .map(|clients| {
-                        clients
-                            .into_iter()
-                            .filter_map(|client| worker_from_client_map(client, target_db))
-                            .count()
-                    })
-                    .unwrap_or(0)
-            }
+        let target_db = self.redis.bullmq_options.db.unwrap_or(0) as u64;
+        let worker_count = match self.redis.client_list().await {
+            Ok(list) => parse_queue_workers_from_client_list(
+                &list,
+                &self.redis.prefix,
+                queue_name,
+                target_db,
+            )
+            .len(),
             Err(error) => {
-                tracing::debug!(?error, "Unable to fetch active worker count via bullmq");
+                tracing::warn!(
+                    ?error,
+                    queue = %queue_name,
+                    "Unable to fetch active worker count via CLIENT LIST"
+                );
                 0
             }
         };
@@ -312,21 +312,19 @@ impl QueueService {
     ) -> Result<Vec<QueueWorker>> {
         self.authorize_queue(queue_name, user_id, ConnectionRole::VIEWER)
             .await?;
-        tracing::debug!("loading queue workers via bullmq");
+        tracing::debug!("loading queue workers via CLIENT LIST");
 
-        let queue = self.redis.queue(queue_name).await?;
-        let clients = queue
-            .get_workers()
-            .await
-            .context("Failed to fetch queue workers")?;
-
+        let list = self.redis.client_list().await?;
         let target_db = self.redis.bullmq_options.db.unwrap_or(0) as u64;
-        let mut workers: Vec<QueueWorker> = clients
-            .into_iter()
-            .filter_map(|client| worker_from_client_map(client, target_db))
-            .collect();
-
-        workers.sort_by(|a, b| b.age_secs.cmp(&a.age_secs).then_with(|| a.id.cmp(&b.id)));
+        let workers =
+            parse_queue_workers_from_client_list(&list, &self.redis.prefix, queue_name, target_db);
+        tracing::debug!(
+            queue = %queue_name,
+            prefix = %self.redis.prefix,
+            target_db,
+            matched_workers = workers.len(),
+            "parsed queue workers from CLIENT LIST"
+        );
         Ok(workers)
     }
 
@@ -427,6 +425,50 @@ fn split_addr(addr: &str) -> (String, String) {
     } else {
         (addr.to_string(), String::new())
     }
+}
+
+pub fn parse_queue_workers_from_client_list(
+    list: &str,
+    prefix: &str,
+    queue_name: &str,
+    target_db: u64,
+) -> Vec<QueueWorker> {
+    let encoded_name = BASE64_STANDARD.encode(queue_name.as_bytes());
+    let unnamed = format!("{prefix}:{encoded_name}");
+    let named_prefix = format!("{unnamed}:w:");
+
+    let mut workers = Vec::new();
+    for line in list.split(['\r', '\n']).filter(|l| !l.is_empty()) {
+        let mut client: HashMap<String, String> = HashMap::new();
+        for key_value in line.split(' ') {
+            if let Some((key, value)) = key_value.split_once('=') {
+                client.insert(key.to_string(), value.to_string());
+            }
+        }
+
+        let raw_name = client.get("name").cloned().unwrap_or_default();
+        if raw_name.is_empty() || (raw_name != unnamed && !raw_name.starts_with(&named_prefix)) {
+            continue;
+        }
+
+        client.insert("rawname".to_string(), raw_name.clone());
+        client.insert("name".to_string(), queue_name.to_string());
+
+        match worker_from_client_map(client, target_db) {
+            Some(worker) => workers.push(worker),
+            None => {
+                tracing::debug!(
+                    queue = %queue_name,
+                    raw_name = %raw_name,
+                    target_db,
+                    "skipping matching worker client on different Redis db"
+                );
+            }
+        }
+    }
+
+    workers.sort_by(|a, b| b.age_secs.cmp(&a.age_secs).then_with(|| a.id.cmp(&b.id)));
+    workers
 }
 
 pub fn worker_from_client_map(

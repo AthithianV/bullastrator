@@ -37,3 +37,4 @@ serde_json = { workspace = true }
 
 bullastrator-core = { path = "../bullastrator_core" }
 bullastrator-storage = { path = "../bullastrator_storage" }
+tracing = { version = "0.1", features = ["log"] }
