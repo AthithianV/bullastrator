@@ -1,5 +1,20 @@
 CHANGELOG.web.md
 
+### [0.2.8] - 24-12-2026
+
+#### Fixed
+- **Queue Workers Visibility**:
+  - Bypassed `bullmq::Queue` in `QueueService::get_queue_workers_service` and `get_queue_details_service` by querying Redis `CLIENT LIST` directly via `RedisConnection::direct_connection()` (`5s` connect / `10s` response timeouts), avoiding the `500 ms` default `redis-rs` timeout and `update_meta()` write.
+  - Added `parse_queue_workers_from_client_list` to match unnamed and named BullMQ workers (`{prefix}:{base64(queue)}[:w:*]`) scoped to the configured Redis database.
+- **Queue Metrics Reliability & Performance**:
+  - Replaced `self.redis.queue()` in `QueueService::get_queue_metrics_service` with the bundled `getMetrics-2.lua` script (`BullmqV5Driver::get_metrics`) and lightweight `ZREVRANGE` + pipelined `HMGET` (`timestamp`, `processedOn`, `finishedOn`) calls over a single `direct_connection()`.
+  - Eliminated the `500 ms` default timeout, the per-poll `HSET <queue>:meta` write from `bullmq::Queue::with_options()`, and full-hash hydration of up to 200 completed/failed jobs.
+
+#### Changed
+- **Production Logging**:
+  - Updated `bullastrator_web` and `bullastrator_cli` to skip initializing `tracing_subscriber` by default in release builds unless `RUST_LOG` is explicitly set (keeping `debug`/`info` defaults in dev builds).
+  - Gated `console.info`, `console.error`, and `tauriLogError` calls in `invokeWrapper.ts` behind `import.meta.env.DEV`.
+
 ### [0.2.7] - 21-12-2026
 
 #### Added
