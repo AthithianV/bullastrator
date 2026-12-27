@@ -9,6 +9,7 @@ export const filterJobSchema = z.object({
   failedReasonNegate: z.boolean().default(false),
   timestamp: z.string().trim().optional(),
   timestampOp: z.enum(["gte", "lte"]).default("gte"),
+  limit: z.number().default(50),
 });
 
 // Helper type to use in your Svelte component

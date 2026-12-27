@@ -12,7 +12,14 @@
         TimeOperator,
     } from "job/interface/jobPayload.types";
     import { filterJobSchema } from "job/schema/jobFilter.schema";
-    import { CircleAlert, Clock, Funnel, Hash, Type } from "lucide-svelte";
+    import {
+        CircleAlert,
+        Clock,
+        Funnel,
+        Hash,
+        ListFilter,
+        Type,
+    } from "lucide-svelte";
     import { useQueueState } from "queue/store/queueContext.svelte";
     import { Badge } from "shared/components/ui/badge";
     import Button from "shared/components/ui/button/button.svelte";
@@ -26,6 +33,8 @@
     import * as Popover from "ui/popover";
     import SubmitShortcut from "shared/components/form/SubmitShortcut.svelte";
     import { submitOnModEnter } from "shared/helpers/formShortcuts";
+
+    const LIMIT_OPTIONS = [25, 50, 100, 250] as const;
 
     type TextFilterId = "jobId" | "keyword" | "failedReason";
     type NegateKey = "jobIdNegate" | "keywordNegate" | "failedReasonNegate";
@@ -144,11 +153,16 @@
                 }
 
                 queueState.searchFilters = nextFilters;
+                queueState.itemsPerPage = LIMIT_OPTIONS.includes(
+                    formData.limit as (typeof LIMIT_OPTIONS)[number],
+                )
+                    ? formData.limit
+                    : 50;
                 queueState.active.selectedJobIds = [];
                 queueState.active.selectedJob = null;
                 queueState.active.jobViewSize = 0;
                 queueState.searchCursor = 0;
-                queueState.searchLimit = 100;
+                queueState.searchLimit = queueState.itemsPerPage;
 
                 open = false;
             } else {
@@ -167,6 +181,11 @@
     $effect(() => {
         const defaultState = defaults(zod4(filterJobSchema));
         const nextFormData = defaultState.data;
+        nextFormData.limit = LIMIT_OPTIONS.includes(
+            queueState.itemsPerPage as (typeof LIMIT_OPTIONS)[number],
+        )
+            ? queueState.itemsPerPage
+            : 50;
 
         if (queueState.searchFilters && queueState.searchFilters.length > 0) {
             for (const f of queueState.searchFilters) {
@@ -550,6 +569,55 @@
                                             {$errors.timestamp}
                                         </span>
                                     {/if}
+                                </div>
+                            </td>
+                        </tr>
+
+                        <!-- Match / Page Limit row -->
+                        <tr
+                            class={cn(
+                                "border-b last:border-0 transition-colors cursor-pointer",
+                                activeType === "limit"
+                                    ? "bg-blue-50/50 dark:bg-blue-900/10"
+                                    : "hover:bg-muted/50",
+                            )}
+                            onclick={() => activate("limit")}
+                        >
+                            <td class="px-4 py-3 align-middle">
+                                <div
+                                    class="flex items-center gap-2 text-foreground"
+                                >
+                                    <ListFilter
+                                        class="h-3.5 w-3.5 opacity-70"
+                                    />
+                                    <span>Limit</span>
+                                </div>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <div class="flex items-center gap-1.5">
+                                    {#each LIMIT_OPTIONS as option}
+                                        {@const isSelected =
+                                            $form.limit === option}
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            class={cn(
+                                                "h-8 flex-1 font-mono text-xs  cursor-pointer",
+                                                isSelected
+                                                    ? "border-primary/70 text-primary font-semibold bg-background!"
+                                                    : "text-muted-foreground hover:text-foreground",
+                                            )}
+                                            aria-pressed={isSelected}
+                                            onclick={(e) => {
+                                                e.stopPropagation();
+                                                $form.limit = option;
+                                            }}
+                                        >
+                                            {option}
+                                        </Button>
+                                    {/each}
                                 </div>
                             </td>
                         </tr>

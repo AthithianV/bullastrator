@@ -447,6 +447,7 @@ export const useGetJobsInQueues = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        queueState.itemsPerPage,
         JSON.stringify(queueState.searchFilters),
       ],
       initialPageParam: 0,
@@ -485,6 +486,7 @@ export const useAbortJobsFetch = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        queueState.itemsPerPage,
         JSON.stringify(queueState.searchFilters),
       ],
     });
