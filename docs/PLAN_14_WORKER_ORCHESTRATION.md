@@ -1,4 +1,4 @@
-# Plan 13: From Queue Viewer to Worker Orchestrator
+# Plan 14: From Queue Viewer to Worker Orchestrator
 
 > Status: **📅 planned** · Required for v1.0
 
@@ -8,9 +8,9 @@ any workers actually connected? Which worker is holding an active job? Is the
 queue rate-limited? Can I recover stalled jobs or cleanly drain a broken queue?*
 
 Today `QueueDetails` only surfaces an `active_workers` count, and several
-lifecycle hooks in `BullmqDriver` remain commented placeholders. Plan 13 turns
+lifecycle hooks in `BullmqDriver` remain commented placeholders. Plan 14 turns
 Bullastrator from a passive inspector into an active **worker orchestrator**
-(Flows and Scheduled Jobs are split into [Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md)).
+(Flows and Scheduled Jobs are split into [Plan 10](PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md)).
 
 ---
 
@@ -37,7 +37,7 @@ Talking purely through Redis comes with two real constraints we shouldn't hide:
    behind certain proxies or customize client names, Bullastrator can surface
    fewer details, and it can manage Redis locks and stalled states rather than
    `SIGKILL`ing an OS process on a remote host.
-2. **Flows & Job Schedulers live in [Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md).**
+2. **Flows & Job Schedulers live in [Plan 10](PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md).**
    Keeping worker telemetry and lifecycle controls separate from Flows and
    Scheduled Jobs lets both ship incrementally behind the same `EDITOR` /
    queue-level permissions (`PLAN_7`).

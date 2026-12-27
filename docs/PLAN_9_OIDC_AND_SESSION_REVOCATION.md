@@ -1,4 +1,4 @@
-# Plan 8: Single-Provider OIDC & Session Revocation
+# Plan 9: Single-Provider OIDC & Session Revocation
 
 > Status: **📅 planned** · Web / CLI authentication (`bullastrator_storage`, `bullastrator_core`, `bullastrator_web`, `bullastrator_cli`, `src/`)
 
@@ -10,7 +10,7 @@ in through their existing identity provider (Google Workspace, Okta, Entra ID,
 Keycloak, Authentik, etc.) and immediately cut off active sessions when someone
 leaves.
 
-Plan 8 adds **optional, single-provider OpenID Connect (OIDC)** with
+Plan 9 adds **optional, single-provider OpenID Connect (OIDC)** with
 **pre-provisioned-only accounts**, alongside local login, plus **admin session
 revocation and account disabling**.
 

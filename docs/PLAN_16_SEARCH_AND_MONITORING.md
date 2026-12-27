@@ -1,4 +1,4 @@
-# Plan 15: Post-v1.0 — Cross-Queue Search, Metrics, and Audit Logs
+# Plan 16: Post-v1.0 — Cross-Queue Search, Metrics, and Audit Logs
 
 > Status: **👉 todo** · Backlog beyond v1.0
 

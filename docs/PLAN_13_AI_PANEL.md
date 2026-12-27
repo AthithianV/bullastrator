@@ -1,15 +1,15 @@
-# Plan 12: In-App AI Panel
+# Plan 13: In-App AI Panel
 
-> Status: **📅 planned** · Built on top of [Plan 11 (MCP)](PLAN_11_MCP.md) (`bullastrator_core`, `bullastrator_web`, `bullastrator_desktop`, `src/`)
+> Status: **📅 planned** · Built on top of [Plan 12 (MCP)](PLAN_12_MCP.md) (`bullastrator_core`, `bullastrator_web`, `bullastrator_desktop`, `src/`)
 
 Debugging a failing BullMQ queue usually means bouncing between tabs: read the
 stacktrace, inspect the job payload, check if the queue is paused, scan ten
 other failures to see if it's the same root cause, and copy-paste into an
 external chat window.
 
-Plan 12 brings a **context-aware AI panel directly into Bullastrator** —
+Plan 13 brings a **context-aware AI panel directly into Bullastrator** —
 grounded in the exact queue/job you're looking at and powered by the **same
-tool layer as [Plan 11 (MCP)](PLAN_11_MCP.md)** so permissions, redaction,
+tool layer as [Plan 12 (MCP)](PLAN_12_MCP.md)** so permissions, redaction,
 bounded reads, and audit logs are never duplicated or bypassed.
 
 ---
@@ -53,7 +53,7 @@ bounded reads, and audit logs are never duplicated or bypassed.
     (OpenAI-compatible `/v1/chat/completions`, Anthropic Messages, Gemini).
   - Provider config stored per workspace (Web) or locally (Desktop), encrypted
     with `enc:v1:`.
-- **Tool reuse with [Plan 11](PLAN_11_MCP.md):**
+- **Tool reuse with [Plan 12](PLAN_12_MCP.md):**
   - Invoke the exact same read tools (`list_queues`, `list_jobs`, `get_job`,
     `search_jobs`, `list_schedulers`, `get_job_flow`, `list_alert_events`)
     under the active user's identity and RBAC permissions.
@@ -86,8 +86,8 @@ Keep storage lightweight and optional:
 - **Draft job payload edits / new jobs:** generate or validate a JSON fix and
   load it into the existing CodeMirror editor for review before submitting.
 - **Generate cron expressions & alert rules:** turn plain English (e.g.,
-  *"every weekday at 9am IST"*) into a validated schedule ([Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md))
-  or alert rule ([Plan 10](PLAN_10_ALERTS.md)).
+  *"every weekday at 9am IST"*) into a validated schedule ([Plan 10](PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md))
+  or alert rule ([Plan 11](PLAN_11_ALERTS.md)).
 - **Queue health summary:** summarize backlog growth, paused queues, and recent
   audit activity in one view.
 
@@ -114,7 +114,7 @@ Keep storage lightweight and optional:
 - Add optional `ai_provider_configs` (and conversation history) migration and
   encrypted key storage.
 - Implement the streaming multi-provider AI client with tool calling, redaction,
-  and step/size caps in `bullastrator_core`, reusing the tool layer from Plan 11.
+  and step/size caps in `bullastrator_core`, reusing the tool layer from Plan 12.
 - Add SSE streaming endpoint in `bullastrator_web` and streaming IPC events in
   `bullastrator_desktop`, plus an explicit **Approve action** execution path.
 - Build the collapsible AI Panel, context chips, action proposal cards, and

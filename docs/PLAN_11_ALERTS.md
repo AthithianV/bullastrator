@@ -1,4 +1,4 @@
-# Plan 10: Alerts & Queue Health Notifications
+# Plan 11: Alerts & Queue Health Notifications
 
 > Status: **📅 planned** · Proactive monitoring (`bullastrator_storage`, `bullastrator_core`, `bullastrator_web`, `src/`)
 
@@ -7,7 +7,7 @@ silently stalls, loses its workers, or spikes in failed jobs overnight, teams
 need Bullastrator to tell them where they already work — Slack, Discord, PagerDuty,
 Teams, email, or a generic webhook.
 
-Plan 10 adds **lightweight, self-hosted alerting** driven directly from
+Plan 11 adds **lightweight, self-hosted alerting** driven directly from
 Bullastrator's existing Rust core and SQLite database, with zero external
 alertmanager infrastructure required.
 

@@ -56,14 +56,15 @@ src/
 | 5 | `PLAN_5_FRONTEND_UI.md` | One Svelte 5 bundle across Desktop and Web, virtualized queues, and viewer mode | ✅ done |
 | 6 | `PLAN_6_CLI_AND_DEPLOYMENT.md` | Single-binary CLI, replacing our custom parser with `clap`, and Minisign updates | ✅ done |
 | 7 | `PLAN_7_GRANULAR_QUEUE_RBAC.md` | Bringing RBAC down to individual queues without folder-ACL ambiguity | ✅ done |
-| 8 | `PLAN_8_OIDC_AND_SESSION_REVOCATION.md` | Single-provider pre-provisioned OIDC alongside local login, plus session revocation | 📅 planned |
-| 9 | `PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md` | BullMQ parent/child Flows and Job Schedulers / Repeatables without Node.js | 📅 planned |
-| 10 | `PLAN_10_ALERTS.md` | Queue health rules, failure spikes, and notification channels (Webhook, Slack, Email) | 📅 planned |
-| 11 | `PLAN_11_MCP.md` | Read-first Model Context Protocol (MCP) server for inspecting and managing queues safely | 📅 planned |
-| 12 | `PLAN_12_AI_PANEL.md` | In-app AI assistant panel grounded in queue state, stacktraces, and MCP tools | 📅 planned |
-| 13 | `PLAN_13_WORKER_ORCHESTRATION.md` | Live worker discovery and queue lifecycle controls without Node.js | 📅 planned |
-| 14 | `PLAN_14_TESTING_AND_RELEASE.md` | Testing against real SQLite & Redis, strict Clippy lints, and v1.0 release checks | 📅 planned |
-| 15 | `PLAN_15_SEARCH_AND_MONITORING.md` | Post-v1.0: bounded cross-queue search, metrics sampling, and SQLite audit logs | 👉 todo |
+| 8 | `PLAN_8_BENCHMARKING.md` | Multi-layer benchmarking: runtime footprint, Redis/HTTP API load, microbenches, UI & soak tests | 📅 planned |
+| 9 | `PLAN_9_OIDC_AND_SESSION_REVOCATION.md` | Single-provider pre-provisioned OIDC alongside local login, plus session revocation | 📅 planned |
+| 10 | `PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md` | BullMQ parent/child Flows and Job Schedulers / Repeatables without Node.js | 📅 planned |
+| 11 | `PLAN_11_ALERTS.md` | Queue health rules, failure spikes, and notification channels (Webhook, Slack, Email) | 📅 planned |
+| 12 | `PLAN_12_MCP.md` | Read-first Model Context Protocol (MCP) server for inspecting and managing queues safely | 📅 planned |
+| 13 | `PLAN_13_AI_PANEL.md` | In-app AI assistant panel grounded in queue state, stacktraces, and MCP tools | 📅 planned |
+| 14 | `PLAN_14_WORKER_ORCHESTRATION.md` | Live worker discovery and queue lifecycle controls without Node.js | 📅 planned |
+| 15 | `PLAN_15_TESTING_AND_RELEASE.md` | Testing against real SQLite & Redis, strict Clippy lints, and v1.0 release checks | 📅 planned |
+| 16 | `PLAN_16_SEARCH_AND_MONITORING.md` | Post-v1.0: bounded cross-queue search, metrics sampling, and SQLite audit logs | 👉 todo |
 
 ## Reference specs
 
@@ -74,7 +75,7 @@ src/
 
 ## Definition of "v1.0"
 
-Phases `1` through `14` complete and verified across Linux, macOS, and Windows
+Phases `1` through `15` complete and verified across Linux, macOS, and Windows
 (Desktop) and Linux VMs (Web/CLI): Desktop + Web parity from one codebase,
 granular queue-level RBAC, worker orchestration & Flow inspection, and tested
 release pipelines for both Tauri installers and the signed `bullastrator` CLI.

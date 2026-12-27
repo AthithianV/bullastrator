@@ -1,4 +1,4 @@
-# Plan 11: Model Context Protocol (MCP) Server
+# Plan 12: Model Context Protocol (MCP) Server
 
 > Status: **📅 planned** · AI & automation interface (`bullastrator_core`, `bullastrator_web`, `bullastrator_cli`)
 
@@ -8,7 +8,7 @@ internal incident bots) to investigate. Without a structured interface, people
 either paste raw Redis payloads into chat or run ad-hoc `redis-cli` commands
 with zero RBAC or audit trail.
 
-Plan 11 exposes Bullastrator through a **read-first Model Context Protocol (MCP)
+Plan 12 exposes Bullastrator through a **read-first Model Context Protocol (MCP)
 server** built directly on top of `bullastrator_core` — so every tool call
 reuses Bullastrator's existing encryption, connection pool, RBAC (`PLAN_7`),
 and `audit_logs`.
@@ -28,7 +28,7 @@ and `audit_logs`.
    - Every token is bound to a `user_id`, an explicit scope (`read` vs.
      `read_write`), optional connection/queue allowlist, and an expiration date.
    - Effective access is the **intersection** of the token's scope and the
-     owning user's live RBAC permissions — revoking a user ([Plan 8](PLAN_8_OIDC_AND_SESSION_REVOCATION.md))
+     owning user's live RBAC permissions — revoking a user ([Plan 9](PLAN_9_OIDC_AND_SESSION_REVOCATION.md))
      or changing their role immediately restricts the token.
 3. **Payload safety & bounded output.**
    - Job lists and payloads enforce strict page/byte caps so an agent can't
@@ -68,8 +68,8 @@ Add migration for `api_tokens`:
 - `get_job` — job details, payload (with optional redaction), options, attempts,
   and stacktrace.
 - `search_jobs` — bounded search within a single queue/state.
-- `list_schedulers` / `get_job_flow` — once [Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md) lands.
-- `list_alert_events` — once [Plan 10](PLAN_10_ALERTS.md) lands.
+- `list_schedulers` / `get_job_flow` — once [Plan 10](PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md) lands.
+- `list_alert_events` — once [Plan 11](PLAN_11_ALERTS.md) lands.
 - `list_audit_logs` — recent activity scoped to the user's permissions.
 
 ### Write tools (opt-in `READ_WRITE` token + `EDITOR` RBAC)

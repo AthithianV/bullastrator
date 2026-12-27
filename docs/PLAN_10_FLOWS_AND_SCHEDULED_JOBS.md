@@ -1,4 +1,4 @@
-# Plan 9: BullMQ Flows & Scheduled Jobs
+# Plan 10: BullMQ Flows & Scheduled Jobs
 
 > Status: **📅 planned** · Core queue workflows (`bullastrator_core`, `bullastrator_web`, `bullastrator_desktop`, `src/`)
 
@@ -16,7 +16,7 @@ Bullastrator already embeds the BullMQ v5 Lua scripts for both under
 `removeJobScheduler-3.lua`, `addRepeatableJob-2.lua`, `removeRepeatable-3.lua`,
 `addParentJob-6.lua`, `getDependencyCounts-4.lua`,
 `moveToWaitingChildren-7.lua`, `removeChildDependency-1.lua`,
-`removeUnprocessedChildren-2.lua`). Plan 9 wires those scripts into first-class
+`removeUnprocessedChildren-2.lua`). Plan 10 wires those scripts into first-class
 domain services, APIs, and Svelte views — without requiring a Node.js sidecar.
 
 ---

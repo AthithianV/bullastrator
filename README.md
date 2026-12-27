@@ -144,6 +144,11 @@ npm run tauri dev
 cd crates && cargo watch -c -x check -x 'run -p bullastrator-web'
 ```
 
+**Build Web***
+```bash
+npm run build && cargo build --manifest-path crates/Cargo.toml --release -p bullastrator-cli
+```
+
 Connect to your Redis instance (default `127.0.0.1:6379`) from the app UI.
 
 ---
@@ -162,14 +167,15 @@ Bullastrator is under active development. The [`docs/`](docs/PLAN_0_GENERAL.md) 
 | 5 | [Frontend UI](docs/PLAN_5_FRONTEND_UI.md) | One Svelte 5 bundle across Desktop & Web via runtime detection | ✅ Done |
 | 6 | [CLI & Deployment](docs/PLAN_6_CLI_AND_DEPLOYMENT.md) | Single-binary self-hosting (`bullastrator_cli`) and signed updates | 🔄 In progress |
 | 7 | [Granular Queue RBAC](docs/PLAN_7_GRANULAR_QUEUE_RBAC.md) | Bringing least-privilege permissions down to individual queues | ✅ Done |
-| 8 | [OIDC & Session Revocation](docs/PLAN_8_OIDC_AND_SESSION_REVOCATION.md) | Single-provider pre-provisioned OIDC alongside local login, plus session revocation | 📅 Planned |
-| 9 | [Flows & Scheduled Jobs](docs/PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md) | BullMQ parent/child Flows and Job Schedulers / Repeatables | 📅 Planned |
-| 10 | [Alerts](docs/PLAN_10_ALERTS.md) | Queue health rules, failure spikes, and notification channels | 📅 Planned |
-| 11 | [MCP](docs/PLAN_11_MCP.md) | Read-first Model Context Protocol server for BullMQ queues | 📅 Planned |
-| 12 | [AI Panel](docs/PLAN_12_AI_PANEL.md) | In-app AI assistant panel for queue triage and safe actions | 📅 Planned |
-| 13 | [Worker Orchestration](docs/PLAN_13_WORKER_ORCHESTRATION.md) | Live worker discovery and queue lifecycle controls | 📅 Planned |
-| 14 | [Testing & Release](docs/PLAN_14_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
-| 15 | [Search & Monitoring](docs/PLAN_15_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
+| 8 | [Benchmarking](docs/PLAN_8_BENCHMARKING.md) | Runtime footprint, Redis/HTTP API load, microbenches, UI & soak tests | 📅 Planned |
+| 9 | [OIDC & Session Revocation](docs/PLAN_9_OIDC_AND_SESSION_REVOCATION.md) | Single-provider pre-provisioned OIDC alongside local login, plus session revocation | 📅 Planned |
+| 10 | [Flows & Scheduled Jobs](docs/PLAN_10_FLOWS_AND_SCHEDULED_JOBS.md) | BullMQ parent/child Flows and Job Schedulers / Repeatables | 📅 Planned |
+| 11 | [Alerts](docs/PLAN_11_ALERTS.md) | Queue health rules, failure spikes, and notification channels | 📅 Planned |
+| 12 | [MCP](docs/PLAN_12_MCP.md) | Read-first Model Context Protocol server for BullMQ queues | 📅 Planned |
+| 13 | [AI Panel](docs/PLAN_13_AI_PANEL.md) | In-app AI assistant panel for queue triage and safe actions | 📅 Planned |
+| 14 | [Worker Orchestration](docs/PLAN_14_WORKER_ORCHESTRATION.md) | Live worker discovery and queue lifecycle controls | 📅 Planned |
+| 15 | [Testing & Release](docs/PLAN_15_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
+| 16 | [Search & Monitoring](docs/PLAN_16_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
 
 See also [Inspiration & Prior Art](docs/INSPIRATION.md).
 
