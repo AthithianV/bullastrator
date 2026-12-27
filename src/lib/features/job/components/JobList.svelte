@@ -199,7 +199,7 @@
                                 <div
                                     id="job-row-{job.id}"
                                     class={cn(
-                                        "h-9 border-b-2 cursor-pointer hover:bg-muted/50",
+                                        "group h-9 border-b-2 cursor-pointer hover:bg-muted/50 hover:font-bold hover:text-foreground",
                                         gridClass,
                                         queueState.active.selectedJobIds.includes(
                                             String(job.id),
@@ -247,7 +247,7 @@
                                         </Tooltip>
                                     </div>
                                     <div
-                                        class="font-medium truncate text-base p-2"
+                                        class="font-medium group-hover:font-bold truncate text-base p-2"
                                     >
                                         <Tooltip delayDuration={300}>
                                             <TooltipTrigger>
