@@ -116,6 +116,17 @@ impl ParsedJobFilters {
     }
 }
 
+const MAX_SEARCH_BATCH_SIZE: usize = 500;
+const MAX_SEARCH_MATCH_LIMIT: usize = 250;
+
+pub fn clamp_search_match_limit(limit: usize) -> usize {
+    if limit == 0 {
+        50
+    } else {
+        limit.clamp(1, MAX_SEARCH_MATCH_LIMIT)
+    }
+}
+
 pub struct JobService {
     connection_pool: RedisConnection,
     prefix: String,
@@ -452,7 +463,7 @@ impl JobService {
         status: JobStatus,
         filters: Vec<JobFilterType>,
         cursor: usize,
-        _limit: usize,
+        limit: usize,
     ) -> Result<JobSearchResult> {
         let mut redis_conn = self
             .connection_pool
@@ -516,8 +527,10 @@ impl JobService {
         // --- 2. SCANNING LOGIC ---
         let mut matches = Vec::new();
 
-        // SAFE BATCH SIZE: Balances speed with preventing Redis blocking
-        let batch_size = 500;
+        // SAFE BATCH SIZE: Never exceeds 500 to avoid blocking Redis;
+        // `limit` directly controls the Lua match limit (clamped to 1..=250).
+        let batch_size = MAX_SEARCH_BATCH_SIZE;
+        let match_limit = clamp_search_match_limit(limit);
         let start = cursor;
         let end = start + batch_size - 1;
 
@@ -546,6 +559,7 @@ impl JobService {
                     .unwrap_or_default(),
             )
             .arg(parsed.timestamp_op.as_str())
+            .arg(match_limit)
             .invoke_async(&mut redis_conn)
             .await?;
 
@@ -571,7 +585,7 @@ impl JobService {
 
         let next_cursor = cursor + actual_scanned_count;
 
-        let hit_match_limit = matches.len() >= 50;
+        let hit_match_limit = matches.len() >= match_limit;
         let exhausted_batch = actual_scanned_count == batch_size;
         let has_more = hit_match_limit || exhausted_batch;
 
@@ -886,7 +900,8 @@ impl JobService {
             .context("Failed to load search script")?;
         let key = key_gen(prefix, queue_name, status);
 
-        let batch_size = 500_usize;
+        let batch_size = MAX_SEARCH_BATCH_SIZE;
+        let match_limit = MAX_SEARCH_MATCH_LIMIT;
         let mut cursor = 0_usize;
         let mut seen = HashSet::new();
         let mut matched = Vec::new();
@@ -911,6 +926,7 @@ impl JobService {
                         .unwrap_or_default(),
                 )
                 .arg(parsed.timestamp_op.as_str())
+                .arg(match_limit)
                 .invoke_async(&mut redis_conn)
                 .await?;
 
@@ -921,7 +937,7 @@ impl JobService {
                 break;
             }
 
-            let hit_match_limit = matched_ids.len() >= 50;
+            let hit_match_limit = matched_ids.len() >= match_limit;
             for id in matched_ids {
                 if seen.insert(id.clone()) {
                     matched.push(id);
