@@ -199,7 +199,7 @@
                                 <div
                                     id="job-row-{job.id}"
                                     class={cn(
-                                        "group h-9 border-b-2 cursor-pointer hover:bg-muted/50 hover:font-bold hover:text-foreground",
+                                        "group h-9 border-b-2 cursor-pointer hover:font-bold hover:text-foreground/70 hover:bg-primary/10",
                                         gridClass,
                                         queueState.active.selectedJobIds.includes(
                                             String(job.id),
