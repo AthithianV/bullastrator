@@ -209,6 +209,7 @@ impl JobService {
             };
             let (script_content, key_gen) = self.bull_driver.get();
             let key = key_gen(&self.prefix, &queue_name, status_suffix);
+            let limit = clamp_search_match_limit(limit);
             let start = cursor;
             let end = cursor.saturating_add(limit).saturating_sub(1);
             type RawJobsResponse = (usize, Vec<(String, Vec<Option<String>>)>);

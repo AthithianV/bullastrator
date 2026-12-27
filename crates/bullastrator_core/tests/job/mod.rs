@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use bullastrator_core::models::job::{Job, JobDataResponse, JobFilterType, TimeOperator};
-use bullastrator_core::services::job::{ParsedJobFilters, merge_job_data_response};
+use bullastrator_core::services::job::{
+    ParsedJobFilters, clamp_search_match_limit, merge_job_data_response,
+};
 
 #[test]
 fn merge_job_data_without_failed_reason_returns_raw_data() {
@@ -172,4 +174,15 @@ fn parses_attempts_made_from_atm_with_legacy_fallback() {
     legacy_map.insert("name".to_string(), "billing".to_string());
     legacy_map.insert("attemptsMade".to_string(), "5".to_string());
     assert_eq!(Job::from_map("4".to_string(), &legacy_map).attempts_made, 5);
+}
+
+#[test]
+fn clamps_search_match_limit_to_safe_bounds() {
+    assert_eq!(clamp_search_match_limit(0), 50);
+    assert_eq!(clamp_search_match_limit(25), 25);
+    assert_eq!(clamp_search_match_limit(50), 50);
+    assert_eq!(clamp_search_match_limit(100), 100);
+    assert_eq!(clamp_search_match_limit(250), 250);
+    assert_eq!(clamp_search_match_limit(500), 250);
+    assert_eq!(clamp_search_match_limit(10_000), 250);
 }
