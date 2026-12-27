@@ -1,18 +1,47 @@
 use anyhow::{Context, Result, bail};
 use bullastrator_storage::{
     models::{
-        ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder,
+        ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, Queue, UpdateFolder,
         WorkspacePermissionError,
     },
     repositories::FolderRepository,
 };
 
 use crate::{
-    models::{folder::ReadQueueWithCounts, job::QueueJobCounts},
+    models::{
+        folder::{FolderQueuePage, ReadQueueWithCounts},
+        job::QueueJobCounts,
+    },
     services::{RedisConnection, job::JobService},
 };
 
 use super::{connection::ConnectionService, tab::TabService};
+
+pub const DEFAULT_FOLDER_QUEUE_PAGE_SIZE: usize = 50;
+pub const MAX_FOLDER_QUEUE_PAGE_SIZE: usize = 200;
+
+fn filter_and_paginate_queues(
+    mut queues: Vec<Queue>,
+    search: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> (Vec<Queue>, usize, usize, usize) {
+    if let Some(needle) = search
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        queues.retain(|queue| queue.queue_name.to_lowercase().contains(&needle));
+    }
+
+    let total = queues.len();
+    let limit = limit
+        .unwrap_or(DEFAULT_FOLDER_QUEUE_PAGE_SIZE)
+        .clamp(1, MAX_FOLDER_QUEUE_PAGE_SIZE);
+    let offset = offset.unwrap_or(0);
+    let page = queues.into_iter().skip(offset).take(limit).collect();
+
+    (page, total, limit, offset)
+}
 
 #[derive(Clone)]
 pub struct FolderService {
@@ -165,7 +194,10 @@ impl FolderService {
         folder_id: &str,
         user_id: &str,
         redis: &RedisConnection,
-    ) -> Result<Vec<ReadQueueWithCounts>> {
+        search: Option<String>,
+        limit: Option<usize>,
+        offset: Option<usize>,
+    ) -> Result<FolderQueuePage> {
         let folder = self
             .folder_for_user(folder_id, user_id, ConnectionRole::VIEWER)
             .await?;
@@ -190,14 +222,19 @@ impl FolderService {
             });
         }
 
-        if queues_of_folders.is_empty() {
-            return Ok(vec![]);
+        let (page_queues, total, limit, offset) =
+            filter_and_paginate_queues(queues_of_folders, search, limit, offset);
+
+        if page_queues.is_empty() {
+            return Ok(FolderQueuePage {
+                items: vec![],
+                total,
+                limit,
+                offset,
+            });
         }
 
-        let queue_names: Vec<&str> = queues_of_folders
-            .iter()
-            .map(|q| q.queue_name.as_str())
-            .collect();
+        let queue_names: Vec<&str> = page_queues.iter().map(|q| q.queue_name.as_str()).collect();
 
         let job_service =
             JobService::for_user(redis, &self.connections, user_id, ConnectionRole::VIEWER).await?;
@@ -211,8 +248,7 @@ impl FolderService {
             .map(|c| (c.queue_name.clone(), c))
             .collect();
 
-        // 4. Merge them into the combined struct
-        let result: Vec<ReadQueueWithCounts> = queues_of_folders
+        let items: Vec<ReadQueueWithCounts> = page_queues
             .into_iter()
             .map(|q| {
                 let name = q.queue_name.clone();
@@ -226,7 +262,12 @@ impl FolderService {
             })
             .collect();
 
-        Ok(result)
+        Ok(FolderQueuePage {
+            items,
+            total,
+            limit,
+            offset,
+        })
     }
 
     pub async fn toggle_queue(
@@ -299,5 +340,64 @@ impl FolderService {
         self.repository
             .reorder_folders(connection_id, &folder_ids)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queue(name: &str) -> Queue {
+        Queue {
+            id: name.to_string(),
+            connection_id: "conn-1".to_string(),
+            queue_name: name.to_string(),
+            role: None,
+        }
+    }
+
+    #[test]
+    fn filters_and_paginates_folder_queues() {
+        let queues = (0..12)
+            .map(|i| {
+                if i % 2 == 0 {
+                    queue(&format!("email-queue-{i}"))
+                } else {
+                    queue(&format!("billing-queue-{i}"))
+                }
+            })
+            .collect::<Vec<_>>();
+
+        let (page, total, limit, offset) =
+            filter_and_paginate_queues(queues.clone(), None, Some(5), Some(5));
+        assert_eq!(total, 12);
+        assert_eq!(limit, 5);
+        assert_eq!(offset, 5);
+        assert_eq!(page.len(), 5);
+        assert_eq!(page[0].queue_name, "billing-queue-5");
+
+        let (filtered, filtered_total, _, _) =
+            filter_and_paginate_queues(queues, Some(" EMAIL ".to_string()), Some(2), Some(2));
+        assert_eq!(filtered_total, 6);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[0].queue_name, "email-queue-4");
+        assert_eq!(filtered[1].queue_name, "email-queue-6");
+    }
+
+    #[test]
+    fn clamps_limit_and_handles_offset_past_end() {
+        let queues = vec![queue("a"), queue("b")];
+        let (page, total, limit, offset) =
+            filter_and_paginate_queues(queues.clone(), None, Some(0), Some(0));
+        assert_eq!(total, 2);
+        assert_eq!(limit, 1);
+        assert_eq!(offset, 0);
+        assert_eq!(page.len(), 1);
+
+        let (empty, total_empty, limit_clamped, _) =
+            filter_and_paginate_queues(queues, None, Some(999), Some(10));
+        assert_eq!(total_empty, 2);
+        assert_eq!(limit_clamped, MAX_FOLDER_QUEUE_PAGE_SIZE);
+        assert!(empty.is_empty());
     }
 }
