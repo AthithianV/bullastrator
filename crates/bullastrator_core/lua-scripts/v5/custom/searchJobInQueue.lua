@@ -10,6 +10,7 @@
 -- ARGV[9]: Excluded job ID (pass "" to ignore)
 -- ARGV[10]: Timestamp filter in Unix ms (pass "" to ignore)
 -- ARGV[11]: Timestamp operator ("gte" or "lte")
+-- ARGV[12]: Match limit (defaults to 50)
 
 local is_zset = ARGV[1] == "1"
 local start_idx = tonumber(ARGV[2])
@@ -23,6 +24,13 @@ local reason_negate = ARGV[8] == "1"
 local exclude_job_id = ARGV[9] or ""
 local ts_value = tonumber(ARGV[10])
 local ts_op = ARGV[11] or "gte"
+local match_limit = tonumber(ARGV[12]) or 50
+if match_limit < 1 then
+    match_limit = 1
+end
+
+local need_meta = (ts_value ~= nil) or (reason_kw ~= "")
+local need_data = (data_kw ~= "")
 
 local job_ids
 if is_zset then
@@ -48,44 +56,44 @@ for i, id in ipairs(job_ids) do
     if is_match then
         local job_key = job_prefix .. id
 
-        -- Fetch all potentially needed fields at once to minimize internal overhead
-        local res = redis.call('HMGET', job_key, 'failedReason', 'data', 'timestamp')
-        local failed_reason = res[1]
-        local data = res[2]
-        local timestamp = tonumber(res[3])
+        -- 2. Timestamp & Failed Reason Filters (avoid loading large `data` payloads unless needed)
+        if need_meta then
+            local meta = redis.call('HMGET', job_key, 'failedReason', 'timestamp')
+            local failed_reason = meta[1]
+            local timestamp = tonumber(meta[2])
 
-        -- 2. Timestamp Filter
-        if is_match and ts_value ~= nil then
-            if timestamp == nil then
-                is_match = false
-            elseif ts_op == "lte" then
-                if timestamp > ts_value then
+            if is_match and ts_value ~= nil then
+                if timestamp == nil then
                     is_match = false
+                elseif ts_op == "lte" then
+                    if timestamp > ts_value then
+                        is_match = false
+                    end
+                else
+                    if timestamp < ts_value then
+                        is_match = false
+                    end
                 end
-            else
-                if timestamp < ts_value then
-                    is_match = false
+            end
+
+            -- Plain string match ('1, true' disables Lua pattern/regex matching)
+            if is_match and reason_kw ~= "" then
+                local found = failed_reason and string.find(failed_reason, reason_kw, 1, true) ~= nil
+                if reason_negate then
+                    if found then
+                        is_match = false
+                    end
+                else
+                    if not found then
+                        is_match = false
+                    end
                 end
             end
         end
 
-        -- 3. Failed Reason Filter
-        -- The '1, true' arguments in string.find mean "start at index 1, do a plain string match (no regex)"
-        if is_match and reason_kw ~= "" then
-            local found = failed_reason and string.find(failed_reason, reason_kw, 1, true) ~= nil
-            if reason_negate then
-                if found then
-                    is_match = false
-                end
-            else
-                if not found then
-                    is_match = false
-                end
-            end
-        end
-
-        -- 4. Data Keyword Filter (Most expensive check, done last)
-        if is_match and data_kw ~= "" then
+        -- 3. Data Keyword Filter (most expensive check, fetched lazily only when needed)
+        if is_match and need_data then
+            local data = redis.call('HGET', job_key, 'data')
             local found = data and string.find(data, data_kw, 1, true) ~= nil
             if data_negate then
                 if found then
@@ -102,7 +110,7 @@ for i, id in ipairs(job_ids) do
     if is_match then
         table.insert(matches, id)
 
-        if #matches >= 50 then
+        if #matches >= match_limit then
             break
         end
     end
