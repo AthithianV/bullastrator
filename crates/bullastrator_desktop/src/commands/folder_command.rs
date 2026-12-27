@@ -1,5 +1,5 @@
 use bullastrator_core::{
-    models::folder::ReadQueueWithCounts, services::audit_log::AuditEvent, state::AppState,
+    models::folder::FolderQueuePage, services::audit_log::AuditEvent, state::AppState,
 };
 use bullastrator_storage::models::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 use tauri::{State, command};
@@ -204,7 +204,10 @@ pub async fn reorder_folders(
 pub async fn get_queues_for_folder(
     state: State<'_, AppState>,
     folder_id: String,
-) -> Result<Vec<ReadQueueWithCounts>, String> {
+    search: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Result<FolderQueuePage, String> {
     let user_id = user_id(&state).await?;
     let folder = state
         .folders
@@ -218,7 +221,7 @@ pub async fn get_queues_for_folder(
         .map_err(|error| error.to_string())?;
     state
         .folders
-        .queues(&folder_id, &user_id, &redis)
+        .queues(&folder_id, &user_id, &redis, search, limit, offset)
         .await
         .map_err(|error| error.to_string())
 }

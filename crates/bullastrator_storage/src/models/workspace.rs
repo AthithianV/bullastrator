@@ -50,4 +50,10 @@ pub enum WorkspacePermissionError {
 
     #[error("Invalid workspace role: {0}")]
     InvalidRole(String),
+
+    /// A refusal that none of the variants above describe. It carries its own wording so
+    /// the message at the call site is preserved; what matters is that it is *this type*,
+    /// because that is how the HTTP layer tells a refusal from a bad request.
+    #[error("{0}")]
+    Denied(String),
 }

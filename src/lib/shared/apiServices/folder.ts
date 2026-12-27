@@ -12,6 +12,11 @@ export const FOLDER_ROUTES: Record<string, WebCommand> = {
   get_queues_for_folder: {
     method: "GET",
     path: (args) => `/folders/${id(args.folderId, "folderId")}/queues`,
+    query: (args) => ({
+      search: args.search,
+      limit: args.limit,
+      offset: args.offset,
+    }),
   },
   create_folder: {
     method: "POST",

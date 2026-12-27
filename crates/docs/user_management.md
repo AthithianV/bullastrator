@@ -24,21 +24,42 @@ Bullastrator separates **global identity** from **scoped resource permissions**:
 
 ### First-User Bootstrap
 - The very first user inserted into the `users` table automatically receives `role = 'GLOBAL_ADMIN'`.
-- Every user registered after the first user receives `role = 'USER'`.
+- Every user created after the first receives `role = 'USER'` unless the creating admin asks for `GLOBAL_ADMIN`.
 - Implemented in `UserRepository::register` and `UserRepository::create_default_user` (`crates/bullastrator_storage/src/repositories/user.rs`), with migration `m2026_12_06_03_backfill_global_admin.sql` backfilling the earliest user as `GLOBAL_ADMIN` if none exists.
+
+### Account Creation (`UserService`)
+Self-service registration is **closed**. `POST /auth/register` is accepted only while the
+`users` table is empty, so it can create the first global admin and nothing else; after
+that it fails with "Registration is closed". `GET /auth/register` reports `{ "open": bool }`
+so the sign-in screen can hide the link. This closes the review finding that anyone who
+could reach the server could create an account.
+
+Every later account is created by a global admin:
+- `POST /users` (global admin only) creates an account with `password_hash = NULL`, which
+  cannot sign in, and returns a `PasswordSetupGrant { user, setupToken, expiresAt }`. The
+  raw token is shown **once** and never stored — only its SHA-256 digest goes in
+  `password_setup_tokens` (migration `m2026_12_26_01_add_password_setup_tokens.sql`).
+- The admin passes the recipient a link of the form `/set-password?token=<token>`.
+- `POST /auth/set-password` (public; the token is the credential) redeems it: it sets the
+  password, marks the token used in the same transaction so it cannot be spent twice,
+  revokes any existing sessions for that user, and signs them in.
+- Tokens last **7 days**. `POST /users/{user_id}/setup-token` (global admin only) issues a
+  fresh one and invalidates the previous one.
+- Admin actions are audited as `user.create`, `user.setup_token_reissue` and
+  `user.set_password`.
 
 ### Registration & Login (`UserService`)
 - **Email normalization:** trimmed and lowercased (`normalize_email`), must be unique and contain `@`.
 - **Password policy:** minimum 8 characters (`validate_password`), hashed with `Argon2` (`OsRng` salt) in `crates/bullastrator_core/src/services/user.rs`.
 - **Sessions:**
   - `register` and `login` generate a UUID v4 session token, store its SHA-256 digest in `sessions.token_hash` with a **30-day TTL**, and return `AuthResponse { user, token, expires_at }`.
-  - In `bullastrator_web`, `register` and `login` also set an HTTP-only `session` cookie (`Path=/`, `SameSite=Lax`).
+  - In `bullastrator_web`, `register` and `login` also set a `session` cookie with `Path=/`, `HttpOnly`, `SameSite=Lax` and `Secure`. `Secure` is unconditional and has no setting: the token must never cross a plain-HTTP hop. Browsers treat `localhost` and `127.0.0.1` as trustworthy origins and still store it there, so local development is unaffected; any other host must be served over HTTPS or sign-in will silently fail. The CLI prints a warning at startup when it binds to a non-loopback address.
   - `POST /auth/logout` marks `sessions.revoked_at` and clears the `session` cookie.
   - `auth_middleware` (`crates/bullastrator_web/src/middleware.rs`) validates the `session` cookie on protected routes (`revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP`) and injects `AuthenticatedUser { id }`.
 
 ### Desktop Mode vs Web Mode
 - **Desktop (`bullastrator_desktop`):** On startup (`AppState::initialize_default_desktop_user`), Bullastrator ensures a passwordless default user exists (`desktop@bullastrator.local`). If it is the first user in the database, it is assigned `GLOBAL_ADMIN`, and a default `"Bullastrator"` workspace is created and selected if no active workspace is set.
-- **Web (`bullastrator_web`):** Users register and log in through `/auth/register` and `/auth/login`. All protected endpoints require a valid session cookie, and `/users` + `/roles*` routes additionally enforce `global_admin_middleware`.
+- **Web (`bullastrator_web`):** The first account is created through `/auth/register`; after that, global admins create accounts via `POST /users` and recipients set a password through `/auth/set-password`. Everyone signs in at `/auth/login`. All protected endpoints require a valid session cookie, and `/users` + `/roles*` routes additionally enforce `global_admin_middleware`.
 
 ---
 
@@ -125,6 +146,15 @@ Relevant SQLite schema and migrations in `crates/bullastrator_storage/src/migrat
 
 ## 6. Web API & Frontend Flow
 
+### Status Codes for Refused Requests
+- **401** — no session cookie, or an expired or revoked one (`auth_middleware`).
+- **403** — the caller is signed in but not allowed. Either `global_admin_middleware` rejected them, or a service returned a `WorkspacePermissionError`, which `ApiError::status` (`crates/bullastrator_web/src/controller/mod.rs`) turns into a 403. The whole `anyhow` chain is searched, so a refusal stays a 403 after a caller wraps it with `.context(...)`.
+- **400** — everything else, including validation failures, with the message in an `error` field.
+
+The test is the error's *type*, never its message. Refusals that used to be bare `bail!` strings — the cross-workspace connection guard, the two folder/queue guards in `FolderService::toggle_queue`, and the three `Global Admin role required` checks in `UserService` — are now `WorkspacePermissionError::Denied`, which carries its own wording so the messages are unchanged.
+
+One refusal-looking error is deliberately left at 400: `Active workspace was not found or is inaccessible`. A removed member hits it, but so does a brand-new account that has not been added to a workspace yet, so it is a precondition rather than a refusal.
+
 ### Global Admin Role Management Endpoints
 All routes in `user::global_admin_user_routes()` (`crates/bullastrator_web/src/routes/user.rs`) require both `auth_middleware` and `global_admin_middleware`:
 
@@ -157,3 +187,9 @@ Role and access control behavior is covered by integration tests in `crates/bull
 - `user/mod.rs` — `GLOBAL_ADMIN` full-access bypass, repository validation (legacy workspace roles, `FOLDER`/`QUEUE`, connection `ADMIN`, and non-member rejections), and workspace role deletion cascading to connection overrides.
 - `workspace/mod.rs` — Workspace creator `ADMIN` assignment, `OWNER`/`VIEWER`/`EDITOR` workspace role rejection, and Workspace `ADMIN` vs `MEMBER` boundaries on workspace and member management.
 - `connection/mod.rs` — Workspace `ADMIN` vs `MEMBER` on connection management, connection listing isolation for `MEMBER`, explicit `VIEWER`/`EDITOR` connection grants, and folder inheritance.
+- `security/mod.rs` — Regressions for the three vulnerabilities found in the 23 Dec 2026 review (credential replay on a retargeted connection, folder-to-queue privilege escalation, unauthenticated Redis probing), plus closed registration and single-use password setup links.
+- `rbac/mod.rs` — The negative matrix: every role tried against the resources it must not reach. One fixture holds two workspaces and eight accounts (global admin, workspace admin, connection `EDITOR` with `ALL` scopes, connection `VIEWER` with `SELECTED` scopes, a workspace member with no connection role, an admin of the other workspace, a removed member whose `active_workspace_id` still points at the workspace, and an account in no workspace). The cases cover the workspace boundary, connection read/write/admin separation, `SELECTED` scope leakage (including through the built-in All Queues folder), workspace and user administration, audit-log scoping, tab ownership, and the queue endpoints.
+
+  `crates/bullastrator_web/tests/rbac_api.rs` covers the same ground over HTTP, including `refusals_are_forbidden_and_bad_input_is_not`, which pins 403 for refusals against 400 for bad input so the two cannot blur together.
+
+  Two things make the matrix load-bearing rather than decorative. A shared `denied` helper asserts that a call failed *with a permission error*, matched against a fixed list of refusal messages, so a case cannot pass because a fixture broke or a row went missing. And the queue cases point `QueueService` at a closed port, so any call that reached Redis would fail with a connection error that `denied` rejects — proving authorization runs before the network does.

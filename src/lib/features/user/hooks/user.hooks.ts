@@ -5,15 +5,20 @@ import { toast } from "svelte-sonner";
 import type {
   AuthResponse,
   AuthenticatedSession,
+  CreateUserRequest,
   LoginRequest,
   LogoutResponse,
+  PasswordSetupGrant,
   RegisterRequest,
+  RegistrationStatus,
+  SetPasswordRequest,
   User,
 } from "../interface";
 
 export const USER_QUERY_KEY = ["user"];
 export const USERS_QUERY_KEY = ["users"];
 export const SESSION_QUERY_KEY = ["auth-session"];
+export const REGISTRATION_STATUS_QUERY_KEY = ["registration-status"];
 
 export const useGetAllUsers = (enabled: () => boolean = () => true) => {
   return createQuery(() => ({
@@ -113,6 +118,67 @@ export const useRegister = () => {
         role: response.user.role,
       });
       toast.success("Account created successfully");
+    },
+    onError: (error: Error) => toast.error(error.message),
+  }));
+};
+
+/**
+ * Whether self-service registration is still available. It only is while the instance
+ * has no accounts at all, i.e. while the first Global Admin is being set up.
+ */
+export const useRegistrationStatus = () => {
+  return createQuery(() => ({
+    queryKey: REGISTRATION_STATUS_QUERY_KEY,
+    queryFn: () =>
+      invokeWrapper<RegistrationStatus>(
+        "get_registration_status",
+        {},
+        { shouldToast: false, shouldLogResult: false },
+      ),
+    retry: false,
+  }));
+};
+
+/** Create an account for someone else. Global Admin only. */
+export const useCreateUser = () => {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: (data: CreateUserRequest) =>
+      invokeWrapper<PasswordSetupGrant>("create_user", { data }),
+    onSuccess: (grant) => {
+      queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY });
+      toast.success(`Created account for ${grant.user.email}`);
+    },
+    onError: (error: Error) => toast.error(error.message),
+  }));
+};
+
+/** Issue a fresh setup link, invalidating the previous one. Global Admin only. */
+export const useReissuePasswordSetupToken = () => {
+  return createMutation(() => ({
+    mutationFn: (userId: string) =>
+      invokeWrapper<PasswordSetupGrant>("reissue_password_setup_token", { userId }),
+    onSuccess: (grant) => toast.success(`New setup link for ${grant.user.email}`),
+    onError: (error: Error) => toast.error(error.message),
+  }));
+};
+
+/** Redeem a setup link: set a password and sign in. */
+export const useSetPassword = () => {
+  const queryClient = useQueryClient();
+
+  return createMutation(() => ({
+    mutationFn: (data: SetPasswordRequest) =>
+      invokeWrapper<AuthResponse>("set_password", { data }),
+    onSuccess: (response) => {
+      queryClient.setQueryData(USER_QUERY_KEY, response.user);
+      queryClient.setQueryData<AuthenticatedSession>(SESSION_QUERY_KEY, {
+        id: response.user.id,
+        role: response.user.role,
+      });
+      toast.success("Password set. You are signed in.");
     },
     onError: (error: Error) => toast.error(error.message),
   }));

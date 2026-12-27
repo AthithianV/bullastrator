@@ -57,6 +57,24 @@ export const USER_ROUTES: Record<string, WebCommand> = {
     path: () => "/auth/register",
     body: (args) => args.data,
   },
+  get_registration_status: {
+    method: "GET",
+    path: () => "/auth/register",
+  },
+  create_user: {
+    method: "POST",
+    path: () => "/users",
+    body: (args) => args.data,
+  },
+  reissue_password_setup_token: {
+    method: "POST",
+    path: (args) => `/users/${encodeURIComponent(args.userId)}/setup-token`,
+  },
+  set_password: {
+    method: "POST",
+    path: () => "/auth/set-password",
+    body: (args) => args.data,
+  },
   login: {
     method: "POST",
     path: () => "/auth/login",

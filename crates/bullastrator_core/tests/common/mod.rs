@@ -1,6 +1,6 @@
 use bullastrator_core::services::{
     audit_log::AuditLogService, connection::ConnectionService, folder::FolderService,
-    tab::TabService, workspace::WorkspaceService,
+    tab::TabService, user::UserService, workspace::WorkspaceService,
 };
 use bullastrator_storage::{
     models::CreateConnection,
@@ -15,6 +15,9 @@ use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
 pub struct TestContext {
     pub pool: SqlitePool,
     pub users: UserRepository,
+    /// The service layer over `users`, for the flows that enforce policy (registration
+    /// being closed, admin-created accounts, password setup tokens).
+    pub user_service: UserService,
     pub roles: UserRoleRepository,
     pub workspaces: WorkspaceService,
     pub connections: ConnectionService,
@@ -23,8 +26,21 @@ pub struct TestContext {
     pub audit_logs: AuditLogService,
 }
 
+/// Pin a deterministic encryption key so that tests which store a connection password do
+/// not reach for the OS keychain.
+fn use_test_encryption_key() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::env::set_var(
+            "BULLASTRATOR_ENCRYPTION_KEY",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        );
+    });
+}
+
 #[allow(clippy::expect_used)]
 pub async fn setup() -> TestContext {
+    use_test_encryption_key();
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")
@@ -33,6 +49,7 @@ pub async fn setup() -> TestContext {
     run_migrations(&pool).await.expect("migrations");
 
     let users = UserRepository::new(pool.clone());
+    let user_service = UserService::new(users.clone());
     let roles = UserRoleRepository::new(pool.clone());
     let workspaces = WorkspaceService::new(WorkspaceRepository::new(pool.clone()));
     let user_repo = users.clone();
@@ -54,6 +71,7 @@ pub async fn setup() -> TestContext {
     TestContext {
         pool,
         users,
+        user_service,
         roles,
         workspaces,
         connections,

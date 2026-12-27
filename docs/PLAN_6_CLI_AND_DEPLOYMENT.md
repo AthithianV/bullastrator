@@ -66,8 +66,10 @@ operators run `sudo bullastrator update` and restart their `systemd` unit.
 
 ## What Remains Before Shipping
 
-- Expose `secure_cookies` and optional trusted proxy (`X-Forwarded-For`)
-  configuration in `config.json` and CLI flags for reverse-proxied HTTPS setups.
+- Expose optional trusted proxy (`X-Forwarded-For`) configuration in
+  `config.json` and CLI flags for reverse-proxied HTTPS setups. (The session
+  cookie is now always `Secure`; there is deliberately no setting to turn it
+  off, so a reverse proxy must terminate HTTPS.)
 - Run live end-to-end verification of `install.sh` and `bullastrator update`
   against a tagged GitHub release, plus a clean-room `systemd` VM backup and
   restore drill (`bullastrator.db` + `encryption.key`).

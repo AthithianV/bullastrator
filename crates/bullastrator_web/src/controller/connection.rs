@@ -139,7 +139,20 @@ pub(crate) async fn delete(
     Ok(Json(deleted))
 }
 
-pub(crate) async fn test_redis(Json(request): Json<RedisVersionRequest>) -> ApiResult<Json<bool>> {
+/// Error surfaced for every failed probe of a caller-supplied Redis host, so that the
+/// response cannot be used to tell open ports, live Redis servers and wrong passwords
+/// apart from each other.
+const REDIS_PROBE_FAILED: &str = "Could not connect to Redis with the supplied settings";
+
+pub(crate) async fn test_redis(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(request): Json<RedisVersionRequest>,
+) -> ApiResult<Json<bool>> {
+    state
+        .connections
+        .authorize_workspace_admin(&user.id)
+        .await?;
     let connection = CreateConnection {
         name: String::new(),
         host: request.host,
@@ -152,11 +165,13 @@ pub(crate) async fn test_redis(Json(request): Json<RedisVersionRequest>) -> ApiR
         label: None,
         is_tls_enabled: request.is_tls_enabled,
     };
-    Ok(Json(
-        connection_service::test_redis_connection_service(&connection)
-            .await
-            .map_err(anyhow::Error::msg)?,
-    ))
+    match connection_service::test_redis_connection_service(&connection).await {
+        Ok(reachable) => Ok(Json(reachable)),
+        Err(error) => {
+            tracing::warn!(%error, "Redis connection test failed");
+            Err(anyhow::anyhow!(REDIS_PROBE_FAILED).into())
+        }
+    }
 }
 
 pub(crate) async fn redis_health(
@@ -181,8 +196,14 @@ pub(crate) async fn redis_health(
 }
 
 pub(crate) async fn redis_version(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
     Json(request): Json<RedisVersionRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    state
+        .connections
+        .authorize_workspace_admin(&user.id)
+        .await?;
     let connection = CreateConnection {
         name: String::new(),
         host: request.host,
@@ -195,6 +216,26 @@ pub(crate) async fn redis_version(
         label: None,
         is_tls_enabled: request.is_tls_enabled,
     };
-    connection_service::check_redis_version(&connection).await?;
-    Ok(Json(serde_json::json!({"supported": true})))
+    // Connection and authentication failures are reported generically so the endpoint
+    // cannot be used to map the internal network; the version itself is only reachable
+    // after a successful handshake, so it is safe to report.
+    let version = match connection_service::probe_redis_version(&connection).await {
+        Ok(version) => version,
+        Err(error) => {
+            tracing::warn!(%error, "Redis version check failed");
+            return Err(anyhow::anyhow!(REDIS_PROBE_FAILED).into());
+        }
+    };
+    match connection_service::is_supported_redis_version(&version) {
+        Ok(true) => Ok(Json(serde_json::json!({"supported": true}))),
+        Ok(false) => Err(anyhow::anyhow!(
+            "Redis version {version} is unsupported. Please use Redis {} or higher.",
+            connection_service::MINIMUM_REDIS_VERSION
+        )
+        .into()),
+        Err(error) => {
+            tracing::warn!(%error, version, "Could not parse the Redis server version");
+            Err(anyhow::anyhow!("Could not read the Redis server version").into())
+        }
+    }
 }

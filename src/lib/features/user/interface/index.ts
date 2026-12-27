@@ -4,6 +4,28 @@ export interface RegisterRequest {
   password: string;
 }
 
+export interface CreateUserRequest {
+  name: string;
+  email: string;
+  role?: "USER" | "GLOBAL_ADMIN";
+}
+
+export interface SetPasswordRequest {
+  token: string;
+  password: string;
+}
+
+/** Returned once when an admin creates an account or reissues its setup link. */
+export interface PasswordSetupGrant {
+  user: User;
+  setupToken: string;
+  expiresAt: string;
+}
+
+export interface RegistrationStatus {
+  open: boolean;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;

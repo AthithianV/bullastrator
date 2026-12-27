@@ -25,7 +25,7 @@ local count = redis.call(count_cmd, state_key)
 local jobs = {}
 for i, id in ipairs(ids) do
     local job_key = prefix .. id
-    local data = redis.call('HMGET', job_key, 'name', 'timestamp', 'processedOn', 'delay', 'priority', 'attemptsMade', 'finishedOn')
+    local data = redis.call('HMGET', job_key, 'name', 'timestamp', 'processedOn', 'delay', 'priority', 'atm', 'finishedOn', 'attemptsMade')
     
     if data[1] then
         table.insert(jobs, {id, data}) 

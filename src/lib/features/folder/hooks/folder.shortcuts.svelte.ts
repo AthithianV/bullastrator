@@ -51,9 +51,13 @@ export function useFolderShortcuts(options: FolderShortcutOptions) {
         const grid = options.folderContainer()?.querySelector<HTMLElement>(
             "[data-folder-queue-grid]",
         );
-        const columns = grid
-            ? getComputedStyle(grid).gridTemplateColumns.split(" ").length
-            : 1;
+        const explicitColumns = Number(grid?.dataset.folderQueueColumns);
+        const columns =
+            Number.isFinite(explicitColumns) && explicitColumns > 0
+                ? explicitColumns
+                : grid
+                  ? getComputedStyle(grid).gridTemplateColumns.split(" ").length
+                  : 1;
         const nextIndex =
             currentIndex === -1
                 ? 0

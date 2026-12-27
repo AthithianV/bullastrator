@@ -266,10 +266,15 @@ export type BulkJobMode = "selected" | "filtered" | "all";
 function formatFilterSummary(filters: JobFilterType[]): string {
   return filters
     .map((f) => {
+      if (f.type === "Timestamp") {
+        const op = f.operator === "lte" ? "<=" : ">=";
+        return `Timestamp ${op} ${new Date(f.value).toLocaleString()}`;
+      }
       const value = Array.isArray(f.value)
         ? f.value.join(" - ")
         : String(f.value);
-      return `${f.type}: "${value}"`;
+      const op = "negate" in f && f.negate ? "!=" : "=";
+      return `${f.type} ${op} "${value}"`;
     })
     .join(", ");
 }
@@ -442,6 +447,7 @@ export const useGetJobsInQueues = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        queueState.itemsPerPage,
         JSON.stringify(queueState.searchFilters),
       ],
       initialPageParam: 0,
@@ -480,6 +486,7 @@ export const useAbortJobsFetch = () => {
         queueState.queueName,
         queueState.currentStatus,
         queueState.tabId,
+        queueState.itemsPerPage,
         JSON.stringify(queueState.searchFilters),
       ],
     });

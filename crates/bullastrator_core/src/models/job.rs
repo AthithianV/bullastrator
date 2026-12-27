@@ -126,9 +126,6 @@ impl JobDetails {
         let parse_u64 =
             |key: &str| -> u64 { map.get(key).and_then(|s| s.parse().ok()).unwrap_or(0) };
 
-        let parse_u32 =
-            |key: &str| -> u32 { map.get(key).and_then(|s| s.parse().ok()).unwrap_or(0) };
-
         // Options
         let opts_raw = map.get("opts").map(|s| s.as_str()).unwrap_or("{}");
         let opts: JobOptions = serde_json::from_str(opts_raw).unwrap_or(JobOptions {
@@ -166,7 +163,11 @@ impl JobDetails {
                 .and_then(|s| serde_json::from_str(s).ok()),
 
             // Numeric Fields
-            attempts_made: parse_u32("attemptsMade"), // Note camelCase key in Redis usually
+            attempts_made: map
+                .get("atm")
+                .or_else(|| map.get("attemptsMade"))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
             timestamp: parse_u64("timestamp"),
             delay: parse_u64("delay"),
             finished_on: map.get("finishedOn").and_then(|s| s.parse().ok()),
@@ -187,8 +188,9 @@ impl Job {
         // 2: processedOn
         // 3: delay
         // 4: priority
-        // 5: attemptsMade
+        // 5: atm (BullMQ v5)
         // 6: finishedOn
+        // 7: attemptsMade (legacy fallback)
 
         Job {
             id,
@@ -200,7 +202,13 @@ impl Job {
 
             // Parse counters/settings
             delay: parse_u64(&raw_data[3]),
-            attempts_made: parse_u32(&raw_data[5]),
+            attempts_made: if raw_data[5].is_some() {
+                parse_u32(&raw_data[5])
+            } else if let Some(legacy) = raw_data.get(7) {
+                parse_u32(legacy)
+            } else {
+                0
+            },
 
             processed_on: raw_data[2].as_ref().and_then(|s| s.parse().ok()),
             finished_on: raw_data[6].as_ref().and_then(|s| s.parse().ok()),
@@ -210,8 +218,6 @@ impl Job {
     pub fn from_map(id: String, map: &HashMap<String, String>) -> Self {
         let parse_u64 =
             |key: &str| -> u64 { map.get(key).and_then(|s| s.parse().ok()).unwrap_or(0) };
-        let parse_u32 =
-            |key: &str| -> u32 { map.get(key).and_then(|s| s.parse().ok()).unwrap_or(0) };
 
         Job {
             id,
@@ -223,7 +229,11 @@ impl Job {
             // Standard numeric fields
             timestamp: parse_u64("timestamp"),
             delay: parse_u64("delay"),
-            attempts_made: parse_u32("attemptsMade"),
+            attempts_made: map
+                .get("atm")
+                .or_else(|| map.get("attemptsMade"))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
 
             // Option fields
             processed_on: map.get("processedOn").and_then(|s| s.parse().ok()),
@@ -298,17 +308,53 @@ impl RetryJobStatus {
     }
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeOperator {
+    #[default]
+    Gte,
+    Lte,
+}
+
+impl TimeOperator {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TimeOperator::Gte => "gte",
+            TimeOperator::Lte => "lte",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(tag = "type", content = "value")]
+#[serde(tag = "type")]
 pub enum JobFilterType {
     // --- Direct Lookups ---
-    JobId(String), // Exact ID match (Fastest)
+    JobId {
+        value: String,
+        #[serde(default)]
+        negate: bool,
+    },
 
     // --- Content Search ---
-    Keyword(String), // Search inside 'data' JSON string
+    Keyword {
+        value: String,
+        #[serde(default)]
+        negate: bool,
+    },
 
     // --- Metadata Filters ---
-    FailedReason(String), // Partial match
+    FailedReason {
+        value: String,
+        #[serde(default)]
+        negate: bool,
+    },
+
+    // --- Timestamp Filter (Unix ms) ---
+    Timestamp {
+        value: i64,
+        #[serde(default)]
+        operator: TimeOperator,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

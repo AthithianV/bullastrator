@@ -1,4 +1,14 @@
-import type { ReadQueueModel } from "queue/interface/queue.types";
+import type {
+  ReadQueueModel,
+  ReadQueueWithCounts,
+} from "queue/interface/queue.types";
+
+export interface FolderQueuePage {
+  items: ReadQueueWithCounts[];
+  total: number;
+  limit: number;
+  offset: number;
+}
 
 export interface ReadFolderModel {
   connectionId: string;

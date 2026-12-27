@@ -2,9 +2,11 @@ use crate::{controller::ApiResult, models::user::AuthenticatedUser};
 use anyhow::Context;
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
-use bullastrator_core::{services::audit_log::AuditEvent, state::AppState};
+use bullastrator_core::{
+    models::folder::FolderQueuePage, services::audit_log::AuditEvent, state::AppState,
+};
 use bullastrator_storage::models::{CreateFolder, Folder, FolderWithQueues, UpdateFolder};
 use serde::Deserialize;
 
@@ -120,11 +122,20 @@ pub(crate) async fn delete(
     Ok(Json(deleted))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderQueuesQuery {
+    pub search: Option<String>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
 pub(crate) async fn queues(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
     Path(folder_id): Path<String>,
-) -> ApiResult<Json<Vec<bullastrator_core::models::folder::ReadQueueWithCounts>>> {
+    Query(query): Query<FolderQueuesQuery>,
+) -> ApiResult<Json<FolderQueuePage>> {
     let folder = state
         .folders
         .get(&folder_id, &user.id)
@@ -132,7 +143,17 @@ pub(crate) async fn queues(
         .context("Folder not found")?;
     let redis = state.get_redis_connection(&folder.connection_id).await?;
     Ok(Json(
-        state.folders.queues(&folder_id, &user.id, &redis).await?,
+        state
+            .folders
+            .queues(
+                &folder_id,
+                &user.id,
+                &redis,
+                query.search,
+                query.limit,
+                query.offset,
+            )
+            .await?,
     ))
 }
 

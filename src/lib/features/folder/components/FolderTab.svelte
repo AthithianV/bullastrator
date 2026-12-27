@@ -3,9 +3,14 @@
     import * as Scroll from "ui/scroll-area/index";
     import Separator from "ui/separator/separator.svelte";
 
+    import {
+        createVirtualizer,
+        type SvelteVirtualizer,
+    } from "@tanstack/svelte-virtual";
     import { dndzone } from "svelte-dnd-action";
     import { flip } from "svelte/animate";
     import { untrack } from "svelte";
+    import { get, type Readable } from "svelte/store";
 
     import {
         setFolderState,
@@ -16,8 +21,11 @@
         useGetAllQueues,
         useGetAllQueuesByConnection,
     } from "queue/hooks/queue.hooks";
+    import type { ReadQueueWithCounts } from "queue/interface/queue.types";
     import Checkbox from "shared/components/ui/checkbox/checkbox.svelte";
     import {
+        FOLDER_QUEUE_PAGE_SIZE,
+        useGetAllFolders,
         useGetFolderById,
         useGetQueuesOfFolder,
         useReorderFolderQueues,
@@ -33,6 +41,7 @@
     import { useGetSession } from "$lib/features/user/hooks/user.hooks";
     import { runtime } from "shared/runtime";
     import { queueStore } from "queue/store/queueStore.svelte";
+    import { useDebounce } from "shared/hooks/useDebounce.svelte";
 
     const {
         tabParams,
@@ -69,9 +78,21 @@
     let searchInput = $state<HTMLInputElement | null>(null);
     let folderContainer = $state<HTMLDivElement | null>(null);
 
+    const debouncedFolderSearch = useDebounce(
+        () => folderSearchKeyword.trim(),
+        250,
+    );
+    const hasSearch = $derived(debouncedFolderSearch().length > 0);
+
     const queuesQuery = useGetAllQueuesByConnection(folderState.connectionId);
-    const folderQueueQuery = useGetQueuesOfFolder();
+    const allFoldersQuery = useGetAllFolders(folderState.connectionId);
+    const folderQueueQuery = useGetQueuesOfFolder(debouncedFolderSearch);
     const folderQuery = useGetFolderById();
+
+    const loadedQueues = $derived(
+        folderQueueQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    );
+    const totalQueues = $derived(folderQueueQuery.data?.pages[0]?.total ?? 0);
 
     const canEdit = $derived(
         !isAllQueuesFolder &&
@@ -81,19 +102,45 @@
                 folderQuery.data?.role === "EDITOR"),
     );
 
+    const canReorder = $derived(
+        canEdit &&
+            !isAllQueuesFolder &&
+            !hasSearch &&
+            !folderQueueQuery.hasNextPage &&
+            totalQueues <= FOLDER_QUEUE_PAGE_SIZE,
+    );
+
     const { mutateAsync: reorderFolderQueues } = useReorderFolderQueues();
 
+    // Use the folder's full metadata list so checkboxes stay accurate when only
+    // a subset of queue pages has been loaded into the grid.
+    const currentFolderMembership = $derived(
+        allFoldersQuery.data?.find((f) => f.id === folderState.tabId)?.queues,
+    );
     let queueIdSet = $derived(
-        new Set((folderQueueQuery.data ?? []).map((q) => q.id)),
+        new Set(
+            (currentFolderMembership ?? loadedQueues).map((q) => q.id),
+        ),
     );
     let queueEditPanel = $state(0);
+
+    // Local ordered copy used only by svelte-dnd-action on small editable folders
+    let localOrderedQueues = $state<ReadQueueWithCounts[]>([]);
+    $effect(() => {
+        localOrderedQueues = loadedQueues;
+    });
 
     $effect(() => {
         if (!canEdit) {
             queueEditPanel = 0;
             return;
         }
-        if (!isAllQueuesFolder && folderQueueQuery.data?.length === 0) {
+        if (
+            !isAllQueuesFolder &&
+            !hasSearch &&
+            folderQueueQuery.isSuccess &&
+            totalQueues === 0
+        ) {
             queueEditPanel = 30;
         }
     });
@@ -145,29 +192,148 @@
                 .includes(sidebarSearchKeyword.toLowerCase()),
         ),
     );
-    const visibleFolderQueues = $derived(
-        (folderQueueQuery.data ?? []).filter((q) =>
-            q.queueName
-                .toLowerCase()
-                .includes(folderSearchKeyword.toLowerCase()),
-        ),
-    );
     const flipDurationMs = 300;
 
     function handleDndConsider(e: CustomEvent) {
-        if (isAllQueuesFolder || !canEdit) return;
-        folderQueueQuery.data = e.detail.items;
+        if (!canReorder) return;
+        localOrderedQueues = e.detail.items;
     }
 
     function handleDndFinalize(e: CustomEvent) {
-        if (isAllQueuesFolder || !canEdit) return;
-        folderQueueQuery.data = e.detail.items;
+        if (!canReorder) return;
+        localOrderedQueues = e.detail.items;
 
         reorderFolderQueues({
             folderId: folderState.tabId,
-            orderedQueueIds: e.detail.items.map((i: any) => i.id),
+            orderedQueueIds: e.detail.items.map((i: ReadQueueWithCounts) => i.id),
         });
     }
+
+    // --- Virtualized grid state (used for large folders, All Queues, or search) ---
+    let scrollRef = $state<HTMLDivElement | null>(null);
+    let containerWidth = $state(0);
+    let rowVirtualizer = $state<Readable<
+        SvelteVirtualizer<HTMLDivElement, Element>
+    > | null>(null);
+
+    const columnCount = $derived(
+        containerWidth >= 1600
+            ? 5
+            : containerWidth >= 1200
+              ? 4
+              : containerWidth >= 900
+                ? 3
+                : containerWidth >= 600
+                  ? 2
+                  : 1,
+    );
+
+    const virtualRows = $derived.by(() => {
+        const cols = columnCount;
+        const rows: ReadQueueWithCounts[][] = [];
+        for (let i = 0; i < loadedQueues.length; i += cols) {
+            rows.push(loadedQueues.slice(i, i + cols));
+        }
+        return rows;
+    });
+
+    const virtualRowCount = $derived(
+        folderQueueQuery.hasNextPage
+            ? virtualRows.length + 1
+            : virtualRows.length,
+    );
+
+    // Create virtualizer & observe container resize for responsive columns
+    $effect(() => {
+        if (!scrollRef) {
+            rowVirtualizer = null;
+            return;
+        }
+
+        const el = scrollRef;
+        containerWidth = el.clientWidth;
+
+        if (!rowVirtualizer) {
+            rowVirtualizer = createVirtualizer({
+                count: untrack(() => virtualRowCount),
+                getScrollElement: () => scrollRef,
+                estimateSize: () => 136,
+                overscan: 4,
+            });
+        }
+
+        const ro = new ResizeObserver(() => {
+            containerWidth = el.clientWidth;
+            if (rowVirtualizer) {
+                get(rowVirtualizer).measure();
+            }
+        });
+
+        ro.observe(el);
+        return () => ro.disconnect();
+    });
+
+    // Keep virtualizer row count synced with loaded queues and column changes
+    $effect(() => {
+        const count = virtualRowCount;
+        const _cols = columnCount;
+        if (rowVirtualizer && scrollRef) {
+            const instance = get(rowVirtualizer);
+            untrack(() => {
+                instance.setOptions({
+                    count,
+                    getScrollElement: () => scrollRef!,
+                    estimateSize: () => 136,
+                    overscan: 4,
+                });
+                instance.measure();
+            });
+        }
+    });
+
+    // Reset scroll position when search query changes
+    $effect(() => {
+        void debouncedFolderSearch();
+        if (scrollRef) {
+            scrollRef.scrollTop = 0;
+        }
+    });
+
+    // Automatic infinite scroll when near the bottom
+    $effect(() => {
+        if (
+            !$rowVirtualizer ||
+            !folderQueueQuery.hasNextPage ||
+            folderQueueQuery.isFetchingNextPage
+        ) {
+            return;
+        }
+
+        const virtualItems = $rowVirtualizer.getVirtualItems();
+        const lastItem = virtualItems[virtualItems.length - 1];
+        if (!lastItem) return;
+
+        if (lastItem.index >= virtualRows.length - 2) {
+            void folderQueueQuery.fetchNextPage();
+        }
+    });
+
+    function measureRow(node: HTMLElement, _key: string) {
+        const instance = rowVirtualizer ? get(rowVirtualizer) : null;
+        instance?.measureElement(node);
+        return {
+            update() {
+                const current = rowVirtualizer ? get(rowVirtualizer) : null;
+                current?.measureElement(node);
+            },
+        };
+    }
+
+    const isFetching = $derived(
+        folderQueueQuery.isFetching ||
+            folderQueueQuery.isFetchingNextPage ||
+            (isAllQueuesFolder && isConnectionSyncing),
+    );
 </script>
 
 <div
@@ -187,6 +353,7 @@
                       }
                     : undefined}
                 {onSearch}
+                onRefresh={() => void folderQueueQuery.refetch()}
             />
             {#if showSearch}
                 <div
@@ -214,13 +381,58 @@
                     </Button>
                 </div>
             {/if}
-            <InfiniteScanLoader
-                loading={folderQueueQuery.isFetching ||
-                    (isAllQueuesFolder && isConnectionSyncing)}
-            />
-            <Scroll.ScrollArea class="h-full @container">
-                <div class="flex flex-col gap-4">
-                    <div class="flex flex-col gap-2">
+            <InfiniteScanLoader loading={isFetching} />
+
+            {#if canReorder}
+                <Scroll.ScrollArea class="h-full @container">
+                    <div class="flex flex-col gap-4">
+                        <div class="flex flex-col gap-2">
+                            {#if !folderQueueQuery.isLoading && loadedQueues.length === 0}
+                                <p
+                                    class="text-sm text-muted-foreground/50 italic mx-auto"
+                                >
+                                    No queues added yet.
+                                </p>
+                            {/if}
+                            <ul
+                                data-folder-queue-grid
+                                class="grid @[1600px]:grid-cols-5 @[1200px]:grid-cols-4 @[900px]:grid-cols-3 @[600px]:grid-cols-2 grid-cols-1 gap-2 p-2 pb-14"
+                                use:dndzone={{
+                                    items: localOrderedQueues,
+                                    flipDurationMs,
+                                    dragDisabled: false,
+                                    dropFromOthersDisabled: false,
+                                    dropTargetStyle: { outline: "none" },
+                                }}
+                                onconsider={handleDndConsider}
+                                onfinalize={handleDndFinalize}
+                            >
+                                {#each localOrderedQueues as queue (queue.id)}
+                                    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                                    <li
+                                        data-folder-queue-card
+                                        aria-label={queue.queueName}
+                                        tabindex="0"
+                                        onkeydowncapture={handleQueueCardKeydown}
+                                        class="text-sm rounded-md h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        animate:flip={{
+                                            duration: flipDurationMs,
+                                        }}
+                                    >
+                                        <QueueJobCount {queue} />
+                                    </li>
+                                {/each}
+                            </ul>
+                        </div>
+                    </div>
+                    <Scroll.Scrollbar orientation="vertical" />
+                </Scroll.ScrollArea>
+            {:else}
+                <div
+                    bind:this={scrollRef}
+                    class="h-full overflow-y-auto min-h-0"
+                >
+                    <div class="flex flex-col gap-2 p-2 pb-14">
                         {#if isAllQueuesFolder && isConnectionSyncing}
                             <div
                                 class="flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
@@ -229,55 +441,87 @@
                                     class="h-3.5 w-3.5 shrink-0 animate-spin text-primary"
                                 />
                                 <span>
-                                    Scanning Redis for queues… {folderQueueQuery
-                                        .data?.length ?? 0} found so far. You can
-                                    switch tabs while this runs.
+                                    Scanning Redis for queues… {totalQueues} found
+                                    so far. You can switch tabs while this runs.
                                 </span>
                             </div>
                         {/if}
-                        {#if !folderQueueQuery.data || folderQueueQuery.data?.length === 0}
+
+                        {#if !folderQueueQuery.isLoading && loadedQueues.length === 0}
                             {#if !(isAllQueuesFolder && isConnectionSyncing)}
                                 <p
-                                    class="text-sm text-muted-foreground/50 italic mx-auto"
+                                    class="text-sm text-muted-foreground/50 italic mx-auto py-8"
                                 >
-                                    {isAllQueuesFolder
-                                        ? "No queues found."
-                                        : "No queues added yet."}
+                                    {hasSearch
+                                        ? "No queues match your search."
+                                        : isAllQueuesFolder
+                                          ? "No queues found."
+                                          : "No queues added yet."}
+                                </p>
+                            {/if}
+                        {:else if loadedQueues.length > 0 && $rowVirtualizer}
+                            <div
+                                data-folder-queue-grid
+                                data-folder-queue-columns={columnCount}
+                                class="relative w-full"
+                                style="height: {$rowVirtualizer.getTotalSize()}px;"
+                            >
+                                {#each $rowVirtualizer.getVirtualItems() as virtualRow (virtualRow.key)}
+                                    {@const isLoaderRow =
+                                        virtualRow.index >= virtualRows.length}
+                                    {#if isLoaderRow}
+                                        <div
+                                            data-index={virtualRow.index}
+                                            use:measureRow={`${virtualRow.index}:loader`}
+                                            class="absolute top-0 left-0 w-full flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground"
+                                            style="transform: translateY({virtualRow.start}px);"
+                                        >
+                                            <LoaderCircle
+                                                class="h-4 w-4 animate-spin text-primary"
+                                            />
+                                            <span>
+                                                Loading more queues ({loadedQueues.length}
+                                                of {totalQueues})...
+                                            </span>
+                                        </div>
+                                    {:else}
+                                        {@const row =
+                                            virtualRows[virtualRow.index]}
+                                        <ul
+                                            data-index={virtualRow.index}
+                                            use:measureRow={`${virtualRow.index}:${columnCount}:${row.map((q) => q.id).join(",")}`}
+                                            class="absolute top-0 left-0 w-full grid gap-2 pb-2"
+                                            style="grid-template-columns: repeat({columnCount}, minmax(0, 1fr)); transform: translateY({virtualRow.start}px);"
+                                        >
+                                            {#each row as queue (queue.id)}
+                                                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                                                <li
+                                                    data-folder-queue-card
+                                                    aria-label={queue.queueName}
+                                                    tabindex="0"
+                                                    onkeydowncapture={handleQueueCardKeydown}
+                                                    class="text-sm rounded-md h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                >
+                                                    <QueueJobCount {queue} />
+                                                </li>
+                                            {/each}
+                                        </ul>
+                                    {/if}
+                                {/each}
+                            </div>
+
+                            {#if !folderQueueQuery.hasNextPage && totalQueues > FOLDER_QUEUE_PAGE_SIZE}
+                                <p
+                                    class="text-center text-xs text-muted-foreground/70 pt-2"
+                                >
+                                    Showing {loadedQueues.length} of {totalQueues}
+                                    queues
                                 </p>
                             {/if}
                         {/if}
-                        <ul
-                            data-folder-queue-grid
-                            class="grid @[1600px]:grid-cols-5 @[1200px]:grid-cols-4 @[900px]:grid-cols-3 @[600px]:grid-cols-2 grid-cols-1 gap-2 p-2"
-                            use:dndzone={{
-                                items: folderQueueQuery.data ?? [],
-                                flipDurationMs,
-                                dragDisabled: isAllQueuesFolder || !canEdit,
-                                dropFromOthersDisabled:
-                                    isAllQueuesFolder || !canEdit,
-                                dropTargetStyle: { outline: "none" },
-                            }}
-                            onconsider={handleDndConsider}
-                            onfinalize={handleDndFinalize}
-                        >
-                            {#each visibleFolderQueues as queue (queue.id)}
-                                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                                <li
-                                    data-folder-queue-card
-                                    aria-label={queue.queueName}
-                                    tabindex="0"
-                                    onkeydowncapture={handleQueueCardKeydown}
-                                    class="text-sm rounded-md h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    animate:flip={{ duration: flipDurationMs }}
-                                >
-                                    <QueueJobCount {queue} />
-                                </li>
-                            {/each}
-                        </ul>
                     </div>
                 </div>
-                <Scroll.Scrollbar orientation="vertical" />
-            </Scroll.ScrollArea>
+            {/if}
         </Resizable.Pane>
 
         {#if canEdit && queueEditPanel > 0 && !isAllQueuesFolder}

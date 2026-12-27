@@ -12,10 +12,16 @@ mod migration;
 pub mod models;
 pub mod repositories;
 
-pub fn default_database_path() -> PathBuf {
-    dirs_next::data_dir()
-        .unwrap_or_else(|| Path::new(".").to_path_buf())
-        .join("bullastrator/bullastrator.db")
+pub fn default_database_path(is_web: bool) -> PathBuf {
+    if is_web {
+        dirs_next::data_dir()
+            .unwrap_or_else(|| Path::new(".").to_path_buf())
+            .join("bullastrator/bullastrator_web.db")
+    } else {
+        dirs_next::data_dir()
+            .unwrap_or_else(|| Path::new(".").to_path_buf())
+            .join("bullastrator/bullastrator.db")
+    }
 }
 
 pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
@@ -48,8 +54,8 @@ pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn initialize_database() -> anyhow::Result<SqlitePool> {
-    initialize_database_at(&default_database_path()).await
+pub async fn initialize_database(is_web: bool) -> anyhow::Result<SqlitePool> {
+    initialize_database_at(&default_database_path(is_web)).await
 }
 
 pub async fn initialize_database_at(data_path: &Path) -> anyhow::Result<SqlitePool> {

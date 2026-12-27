@@ -6,9 +6,10 @@
         useFolderState,
     } from "../store/folder.context.svelte";
     import {
+        FOLDER_QUERY_KEY,
         useGetFolderById,
-        useGetQueuesOfFolder,
     } from "../hooks/folder.hooks.svelte";
+    import { useQueryClient } from "@tanstack/svelte-query";
     import { Button } from "shared/components/ui/button";
     import { Pencil, RefreshCcw, Search } from "@lucide/svelte";
     import type { FolderTabParams } from "../interface/folder.types";
@@ -23,11 +24,13 @@
         tabId,
         onEdit,
         onSearch,
+        onRefresh,
     }: {
         tabParams: FolderTabParams;
         tabId: string;
         onEdit?: () => void;
         onSearch: () => void;
+        onRefresh?: () => void;
     } = $props();
 
     const initialTabId = untrack(() => tabId);
@@ -35,11 +38,11 @@
     setFolderState(initialTabId, initialTabParams);
 
     const folderState = useFolderState();
+    const queryClient = useQueryClient();
     const isAllQueuesFolder = $derived(
         folderState.tabId === folderState.connectionId,
     );
 
-    const folderQueueQuery = useGetQueuesOfFolder();
     const folderQuery = useGetFolderById();
 
     $effect(() => {
@@ -116,7 +119,17 @@
                 <Button
                     variant="ghost"
                     onclick={() => {
-                        folderQueueQuery.refetch();
+                        if (onRefresh) {
+                            onRefresh();
+                        } else {
+                            void queryClient.invalidateQueries({
+                                queryKey: [
+                                    ...FOLDER_QUERY_KEY,
+                                    "queues",
+                                    folderState.tabId,
+                                ],
+                            });
+                        }
                     }}
                     class="h-8 w-8 p-1 hover:bg-card!"
                     aria-label="Refresh queues"

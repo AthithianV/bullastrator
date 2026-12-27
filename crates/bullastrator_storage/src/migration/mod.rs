@@ -53,4 +53,8 @@ pub const MIGRATIONS: &[Migration] = &[
         version: "m2026_12_20_02_add_folder_queue_roles",
         sql: include_str!("m2026_12_20_02_add_folder_queue_roles.sql"),
     },
+    Migration {
+        version: "m2026_12_26_01_add_password_setup_tokens",
+        sql: include_str!("m2026_12_26_01_add_password_setup_tokens.sql"),
+    },
 ];

@@ -4,7 +4,7 @@ use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
 use bullastrator_storage::{
-    models::{Session, User},
+    models::{Session, User, WorkspacePermissionError},
     repositories::UserRepository,
 };
 use chrono::{Duration, Utc};
@@ -12,9 +12,13 @@ use rand::rngs::OsRng;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::models::user::{AuthResponse, LoginRequest, RegisterRequest};
+use crate::models::user::{
+    AuthResponse, CreateUserRequest, LoginRequest, PasswordSetupGrant, RegisterRequest,
+};
 
 const SESSION_TTL_DAYS: i64 = 30;
+/// How long an admin-issued password setup link stays valid.
+const PASSWORD_SETUP_TTL_DAYS: i64 = 7;
 pub const DEFAULT_DESKTOP_USER_EMAIL: &str = "desktop@bullastrator.local";
 
 #[derive(Clone)]
@@ -44,6 +48,13 @@ impl UserService {
     #[tracing::instrument(skip(self, request), err)]
     pub async fn register(&self, request: RegisterRequest) -> Result<AuthResponse> {
         tracing::info!("registering user");
+        // Self-service registration exists only to bootstrap the very first account,
+        // which becomes global admin. Everyone after that is created by an admin.
+        if self.repository.has_any_user().await? {
+            bail!(
+                "Registration is closed. Ask a Bullastrator administrator to create your account."
+            );
+        }
         let name = request.name.trim();
         let email = normalize_email(&request.email)?;
         validate_password(&request.password)?;
@@ -125,6 +136,96 @@ impl UserService {
         self.repository.is_global_admin(user_id).await
     }
 
+    /// True while no account exists yet, i.e. while `register` would be accepted.
+    pub async fn registration_is_open(&self) -> Result<bool> {
+        Ok(!self.repository.has_any_user().await?)
+    }
+
+    /// Create an account on an admin's behalf. The account has no password; the returned
+    /// setup token is the only way to give it one, and it is shown exactly once.
+    #[tracing::instrument(skip(self, request), fields(actor_user_id = %actor_user_id), err)]
+    pub async fn create_user(
+        &self,
+        actor_user_id: &str,
+        request: CreateUserRequest,
+    ) -> Result<PasswordSetupGrant> {
+        if !self.is_global_admin(actor_user_id).await? {
+            return Err(
+                WorkspacePermissionError::Denied("Global Admin role required".into()).into(),
+            );
+        }
+
+        let name = request.name.trim();
+        if name.is_empty() {
+            bail!("Name cannot be empty");
+        }
+        let email = normalize_email(&request.email)?;
+        if self.repository.find_by_email(&email).await?.is_some() {
+            bail!("An account with this email already exists");
+        }
+        let role = request.role.as_deref().unwrap_or("USER");
+
+        let user = self
+            .repository
+            .create_without_password(name, &email, role)
+            .await?;
+        self.issue_setup_token(&user, Some(actor_user_id)).await
+    }
+
+    /// Issue a fresh setup link for an existing account, for when the first one was lost
+    /// or expired. This also invalidates the previous link.
+    #[tracing::instrument(skip(self), fields(actor_user_id = %actor_user_id, target_user_id = %target_user_id), err)]
+    pub async fn reissue_password_setup_token(
+        &self,
+        actor_user_id: &str,
+        target_user_id: &str,
+    ) -> Result<PasswordSetupGrant> {
+        if !self.is_global_admin(actor_user_id).await? {
+            return Err(
+                WorkspacePermissionError::Denied("Global Admin role required".into()).into(),
+            );
+        }
+        let user = self
+            .repository
+            .find_by_id(target_user_id)
+            .await?
+            .context("User was not found")?;
+        self.issue_setup_token(&user, Some(actor_user_id)).await
+    }
+
+    async fn issue_setup_token(
+        &self,
+        user: &User,
+        created_by: Option<&str>,
+    ) -> Result<PasswordSetupGrant> {
+        let token = Uuid::new_v4().to_string();
+        let expires_at = Utc::now().naive_utc() + Duration::days(PASSWORD_SETUP_TTL_DAYS);
+        self.repository
+            .create_password_setup_token(&user.id, &hash_token(&token), expires_at, created_by)
+            .await?;
+        Ok(PasswordSetupGrant {
+            user: user.clone(),
+            setup_token: token,
+            expires_at,
+        })
+    }
+
+    /// Redeem a setup token and sign the user in. Public: the token is the credential.
+    #[tracing::instrument(skip(self, token, password), err)]
+    pub async fn set_password_with_token(
+        &self,
+        token: &str,
+        password: &str,
+    ) -> Result<AuthResponse> {
+        validate_password(password)?;
+        let password_hash = hash_password(password)?;
+        let user = self
+            .repository
+            .consume_password_setup_token(&hash_token(token), &password_hash)
+            .await?;
+        self.create_auth_response(user).await
+    }
+
     pub async fn update_global_role(
         &self,
         actor_user_id: &str,
@@ -132,7 +233,9 @@ impl UserService {
         role: &str,
     ) -> Result<User> {
         if !self.is_global_admin(actor_user_id).await? {
-            bail!("Global Admin role required");
+            return Err(
+                WorkspacePermissionError::Denied("Global Admin role required".into()).into(),
+            );
         }
         self.repository.update_role(target_user_id, role).await
     }

@@ -161,7 +161,6 @@ async fn handle_start(opts: StartOptions) -> Result<()> {
     let settings = ServerSettings {
         theme_color: config.theme_color.clone(),
         vpn_restricted: config.vpn_restricted,
-        ..Default::default()
     };
     let state = AppState::new_with_settings(pool, settings).await?;
 
@@ -169,6 +168,21 @@ async fn handle_start(opts: StartOptions) -> Result<()> {
     println!("  Database:         {}", config.database_path.display());
     println!("  VPN restricted:   {}", config.vpn_restricted);
     println!("  Frontend bundled: {}", has_embedded_frontend());
+
+    // The session cookie is always Secure. Browsers still store it for localhost and
+    // 127.0.0.1, but on any other host they drop it unless the page came over HTTPS, and
+    // sign-in then fails with no visible reason. Say so up front.
+    if !config.bind_address.is_loopback() {
+        println!();
+        println!(
+            "  WARNING: the session cookie is marked Secure, so sign-in only works over \
+             HTTPS or via localhost."
+        );
+        println!(
+            "           This instance is bound to a non-loopback address — put it behind \
+             an HTTPS proxy."
+        );
+    }
 
     let web_config = WebServerConfig {
         serve_frontend: true,

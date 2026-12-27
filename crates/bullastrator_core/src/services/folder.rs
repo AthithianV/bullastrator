@@ -1,15 +1,47 @@
 use anyhow::{Context, Result, bail};
 use bullastrator_storage::{
-    models::{ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder},
+    models::{
+        ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, Queue, UpdateFolder,
+        WorkspacePermissionError,
+    },
     repositories::FolderRepository,
 };
 
 use crate::{
-    models::{folder::ReadQueueWithCounts, job::QueueJobCounts},
+    models::{
+        folder::{FolderQueuePage, ReadQueueWithCounts},
+        job::QueueJobCounts,
+    },
     services::{RedisConnection, job::JobService},
 };
 
 use super::{connection::ConnectionService, tab::TabService};
+
+pub const DEFAULT_FOLDER_QUEUE_PAGE_SIZE: usize = 50;
+pub const MAX_FOLDER_QUEUE_PAGE_SIZE: usize = 200;
+
+pub fn filter_and_paginate_queues(
+    mut queues: Vec<Queue>,
+    search: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> (Vec<Queue>, usize, usize, usize) {
+    if let Some(needle) = search
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        queues.retain(|queue| queue.queue_name.to_lowercase().contains(&needle));
+    }
+
+    let total = queues.len();
+    let limit = limit
+        .unwrap_or(DEFAULT_FOLDER_QUEUE_PAGE_SIZE)
+        .clamp(1, MAX_FOLDER_QUEUE_PAGE_SIZE);
+    let offset = offset.unwrap_or(0);
+    let page = queues.into_iter().skip(offset).take(limit).collect();
+
+    (page, total, limit, offset)
+}
 
 #[derive(Clone)]
 pub struct FolderService {
@@ -162,7 +194,10 @@ impl FolderService {
         folder_id: &str,
         user_id: &str,
         redis: &RedisConnection,
-    ) -> Result<Vec<ReadQueueWithCounts>> {
+        search: Option<String>,
+        limit: Option<usize>,
+        offset: Option<usize>,
+    ) -> Result<FolderQueuePage> {
         let folder = self
             .folder_for_user(folder_id, user_id, ConnectionRole::VIEWER)
             .await?;
@@ -187,14 +222,19 @@ impl FolderService {
             });
         }
 
-        if queues_of_folders.is_empty() {
-            return Ok(vec![]);
+        let (page_queues, total, limit, offset) =
+            filter_and_paginate_queues(queues_of_folders, search, limit, offset);
+
+        if page_queues.is_empty() {
+            return Ok(FolderQueuePage {
+                items: vec![],
+                total,
+                limit,
+                offset,
+            });
         }
 
-        let queue_names: Vec<&str> = queues_of_folders
-            .iter()
-            .map(|q| q.queue_name.as_str())
-            .collect();
+        let queue_names: Vec<&str> = page_queues.iter().map(|q| q.queue_name.as_str()).collect();
 
         let job_service =
             JobService::for_user(redis, &self.connections, user_id, ConnectionRole::VIEWER).await?;
@@ -208,8 +248,7 @@ impl FolderService {
             .map(|c| (c.queue_name.clone(), c))
             .collect();
 
-        // 4. Merge them into the combined struct
-        let result: Vec<ReadQueueWithCounts> = queues_of_folders
+        let items: Vec<ReadQueueWithCounts> = page_queues
             .into_iter()
             .map(|q| {
                 let name = q.queue_name.clone();
@@ -223,7 +262,12 @@ impl FolderService {
             })
             .collect();
 
-        Ok(result)
+        Ok(FolderQueuePage {
+            items,
+            total,
+            limit,
+            offset,
+        })
     }
 
     pub async fn toggle_queue(
@@ -232,9 +276,41 @@ impl FolderService {
         queue_id: &str,
         user_id: &str,
     ) -> Result<bool> {
-        let _folder = self
+        let folder = self
             .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
+
+        // Folder membership drives inherited queue permissions, so editing a folder must
+        // not become a way to grant yourself access to a queue you cannot already edit,
+        // nor to pull in a queue from another connection.
+        let queue_connection_id = self
+            .repository
+            .get_queue_connection_id(queue_id)
+            .await?
+            .context("Queue not found")?;
+        if queue_connection_id != folder.connection_id {
+            return Err(WorkspacePermissionError::Denied(
+                "Queue does not belong to this folder's connection".into(),
+            )
+            .into());
+        }
+
+        let effective = self
+            .connections
+            .load_effective_access(&folder.connection_id, user_id)
+            .await?;
+        if !effective.can_manage_folders() {
+            let queue_role = effective
+                .queue_role(queue_id)
+                .ok_or(WorkspacePermissionError::NoQueueAccess)?;
+            if queue_role.level() < ConnectionRole::EDITOR.level() {
+                return Err(WorkspacePermissionError::Denied(
+                    "Editor access to this queue is required to change its folders".into(),
+                )
+                .into());
+            }
+        }
+
         self.repository
             .toggle_queue_in_folder(folder_id, queue_id)
             .await

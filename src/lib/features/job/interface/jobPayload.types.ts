@@ -39,12 +39,15 @@ export interface DeleteJobsPayload {
   status: JobStatus;
 }
 
+export type TimeOperator = "gte" | "lte";
+
 export type JobFilterType =
-  | { type: "JobId"; value: string }
-  | { type: "Keyword"; value: string }
+  | { type: "JobId"; value: string; negate?: boolean }
+  | { type: "Keyword"; value: string; negate?: boolean }
   | { type: "ReturnValue"; value: string }
   | { type: "JobName"; value: string }
-  | { type: "FailedReason"; value: string }
+  | { type: "FailedReason"; value: string; negate?: boolean }
+  | { type: "Timestamp"; value: number; operator: TimeOperator }
   | { type: "Attempts"; value: number }
   | { type: "CreatedAtRange"; value: [number, number] }
   | { type: "DurationLongerThan"; value: number };

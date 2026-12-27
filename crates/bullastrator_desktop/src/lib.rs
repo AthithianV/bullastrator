@@ -42,7 +42,7 @@ pub fn run() {
         std::process::exit(1);
     }
     let app_state = match tauri::async_runtime::block_on(async {
-        let pool = bullastrator_storage::initialize_database()
+        let pool = bullastrator_storage::initialize_database(false)
             .await
             .map_err(|error| format!("Failed to initialize database: {error}"))?;
         let state = AppState::new(pool)
