@@ -1,6 +1,7 @@
 mod audit_log;
 mod common;
 mod connection;
+mod folder;
 mod job;
 mod queue;
 mod rbac;
