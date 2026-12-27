@@ -153,41 +153,6 @@ Verify memory and handles plateau cleanly instead of climbing monotonically.
 
 ---
 
-## Initial Baseline (`bullastrator 0.2.8` — Arch Linux)
-
-Captured with `python3 scripts/bench-runtime.py` (`RUST_LOG=warn`, no Redis connected):
-
-### Binary & Bundle Sizes
-
-| Artifact | Raw | Stripped | `.tar.gz` (raw) | `.tar.gz` (stripped) |
-| --- | ---: | ---: | ---: | ---: |
-| self-hosted (`bullastrator`) | 29.00 MB | 24.75 MB | 8.81 MB | 8.23 MB |
-| desktop (`bullastrator-desktop`) | 33.56 MB | 25.05 MB | 11.85 MB | 10.90 MB |
-
-| Bundle | `0.2.4` | `0.2.5` | `0.2.6` | `0.2.7` | `0.2.8` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `.deb` (`amd64`) | 11.79 MB | 11.80 MB | 12.11 MB | 12.16 MB | 12.13 MB |
-| `.rpm` (`x86_64`) | 11.79 MB | 11.80 MB | 12.11 MB | 12.16 MB | 12.13 MB |
-
-### Startup Time (to HTTP `/health` 200)
-
-| Phase | Time |
-| --- | ---: |
-| Fresh DB + key (first boot) | 25.4 ms |
-| Existing DB (median of 5) | 11.4 ms (min 11.3 ms, max 11.6 ms) |
-
-### CPU & Memory (Process Tree via `/proc`)
-
-| Window | Procs | Threads | RSS avg | RSS peak | HWM peak | PSS avg | PrivDirty avg | CPU avg | CPU peak |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| idle (no Redis) | 1 | 11.0 | 13.38 MB | 13.38 MB | 13.38 MB | 9.79 MB | 2.07 MB | 0.00% | 0.00% |
-| active (`/health`, c=10) | 1 | 11.0 | 13.76 MB | 13.77 MB | 13.77 MB | 10.17 MB | 2.45 MB | 18.33% | 23.49% |
-
-- **Active HTTP probe (`/health`, `c=10`):** **3,568.4 req/s** | `ok=35733`, `err=0` | `p50=2.007 ms`, `p95=7.513 ms`, `p99=15.377 ms`
-- _CPU% above is measured only on the Bullastrator process tree; the Python load generator runs in the benchmark script's separate process._
-
----
-
 ## What Remains to Build
 
 - Extend `scripts/bench-runtime.py` (or add a companion Redis benchmark script)
@@ -200,6 +165,5 @@ Captured with `python3 scripts/bench-runtime.py` (`RUST_LOG=warn`, no Redis conn
   migrations, `utils::crypto`, and BullMQ payload decoding.
 - Add a repeatable JSON baseline comparison step (and bundle-size check) so
   regressions are caught before cutting releases.
-- Capture baseline numbers for `bullastrator-desktop` on Linux (self-hosted
-  `0.2.8` Linux baseline recorded above), plus macOS/Windows startup & memory
-  spot checks for v1.0.
+- Capture macOS/Windows startup & memory spot checks for v1.0 (Linux
+  `bullastrator` and `bullastrator-desktop` `0.2.8` baselines recorded above).
