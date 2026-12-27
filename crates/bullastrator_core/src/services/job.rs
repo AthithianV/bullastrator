@@ -6,13 +6,115 @@ use std::collections::{HashMap, HashSet};
 
 use crate::bull_drivers::bullmq_driver_v5::BullmqV5Driver;
 use crate::bull_drivers::driver_registry::BullmqDriver;
-use crate::models::job::{AddJobModel, Job, JobDataResponse, JobStatus, RetryJobStatus};
-use crate::models::job::{JobDetails, JobFilterType, JobSearchResult};
-
-use crate::models::job::QueueJobCounts;
+use crate::models::job::{
+    AddJobModel, Job, JobDataResponse, JobDetails, JobFilterType, JobSearchResult, JobStatus,
+    QueueJobCounts, RetryJobStatus, TimeOperator,
+};
 use crate::services::RedisConnection;
 use crate::services::connection::ConnectionService;
 use bullastrator_storage::models::ConnectionRole;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct ParsedJobFilters {
+    pub exact_job_id: Option<String>,
+    pub exclude_job_id: Option<String>,
+    pub data_kw: String,
+    pub data_negate: bool,
+    pub reason_kw: String,
+    pub reason_negate: bool,
+    pub timestamp_value: Option<i64>,
+    pub timestamp_op: TimeOperator,
+}
+
+impl ParsedJobFilters {
+    pub fn from_filters(filters: &[JobFilterType]) -> Self {
+        let mut parsed = Self::default();
+        for filter in filters {
+            match filter {
+                JobFilterType::JobId { value, negate } => {
+                    if !value.is_empty() {
+                        if *negate {
+                            parsed.exclude_job_id = Some(value.clone());
+                        } else {
+                            parsed.exact_job_id = Some(value.clone());
+                        }
+                    }
+                }
+                JobFilterType::Keyword { value, negate } => {
+                    if !value.is_empty() {
+                        parsed.data_kw = value.clone();
+                        parsed.data_negate = *negate;
+                    }
+                }
+                JobFilterType::FailedReason { value, negate } => {
+                    if !value.is_empty() {
+                        parsed.reason_kw = value.clone();
+                        parsed.reason_negate = *negate;
+                    }
+                }
+                JobFilterType::Timestamp { value, operator } => {
+                    parsed.timestamp_value = Some(*value);
+                    parsed.timestamp_op = *operator;
+                }
+            }
+        }
+        parsed
+    }
+
+    pub fn has_any_filter(&self) -> bool {
+        self.exact_job_id.is_some()
+            || self.exclude_job_id.is_some()
+            || !self.data_kw.is_empty()
+            || !self.reason_kw.is_empty()
+            || self.timestamp_value.is_some()
+    }
+
+    pub fn matches_job_fields(
+        &self,
+        id: &str,
+        data: Option<&str>,
+        failed_reason: Option<&str>,
+        timestamp: Option<i64>,
+    ) -> bool {
+        if self.exclude_job_id.as_deref() == Some(id) {
+            return false;
+        }
+
+        if let Some(ts_value) = self.timestamp_value {
+            let Some(job_ts) = timestamp else {
+                return false;
+            };
+            match self.timestamp_op {
+                TimeOperator::Gte => {
+                    if job_ts < ts_value {
+                        return false;
+                    }
+                }
+                TimeOperator::Lte => {
+                    if job_ts > ts_value {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        if !self.reason_kw.is_empty() {
+            let found = failed_reason.is_some_and(|value| value.contains(&self.reason_kw));
+            if self.reason_negate == found {
+                return false;
+            }
+        }
+
+        if !self.data_kw.is_empty() {
+            let found = data.is_some_and(|value| value.contains(&self.data_kw));
+            if self.data_negate == found {
+                return false;
+            }
+        }
+
+        true
+    }
+}
 
 pub struct JobService {
     connection_pool: RedisConnection,
@@ -362,11 +464,10 @@ impl JobService {
         let prefix = &self.prefix;
         let job_prefix = format!("{}:{}:", prefix, queue_name);
 
+        let parsed = ParsedJobFilters::from_filters(&filters);
+
         // --- 1. DIRECT ID LOOKUP (Fast Path) ---
-        if let Some(target_id) = filters.iter().find_map(|f| match f {
-            JobFilterType::JobId(id) => Some(id),
-            _ => None,
-        }) {
+        if let Some(target_id) = parsed.exact_job_id.as_deref() {
             let job_key = format!("{}:{}:{}", prefix, queue_name, target_id);
 
             let is_in_state = self
@@ -380,8 +481,17 @@ impl JobService {
                 .await?;
 
             let map: HashMap<String, String> = redis_conn.hgetall(&job_key).await?;
+            let job_ts = map.get("timestamp").and_then(|s| s.parse::<i64>().ok());
 
-            if map.is_empty() || !is_in_state {
+            if map.is_empty()
+                || !is_in_state
+                || !parsed.matches_job_fields(
+                    target_id,
+                    map.get("data").map(String::as_str),
+                    map.get("failedReason").map(String::as_str),
+                    job_ts,
+                )
+            {
                 return Ok(JobSearchResult {
                     jobs: vec![],
                     next_cursor: 0,
@@ -391,23 +501,11 @@ impl JobService {
             }
 
             return Ok(JobSearchResult {
-                jobs: vec![Job::from_map(target_id.clone(), &map)],
+                jobs: vec![Job::from_map(target_id.to_string(), &map)],
                 next_cursor: 0,
                 has_more: false,
                 scanned_count: 1,
             });
-        }
-
-        // --- 2. EXTRACT FILTERS FOR LUA ---
-        let mut data_kw = String::new();
-        let mut reason_kw = String::new();
-
-        for filter in &filters {
-            match filter {
-                JobFilterType::Keyword(kw) => data_kw = kw.clone(),
-                JobFilterType::FailedReason(reason) => reason_kw = reason.clone(),
-                _ => {}
-            }
         }
 
         let is_zset = match status {
@@ -415,7 +513,7 @@ impl JobService {
             _ => "1",
         };
 
-        // --- 3. SCANNING LOGIC ---
+        // --- 2. SCANNING LOGIC ---
         let mut matches = Vec::new();
 
         // SAFE BATCH SIZE: Balances speed with preventing Redis blocking
@@ -436,8 +534,18 @@ impl JobService {
             .arg(start)
             .arg(end)
             .arg(&job_prefix)
-            .arg(&data_kw)
-            .arg(&reason_kw)
+            .arg(&parsed.data_kw)
+            .arg(&parsed.reason_kw)
+            .arg(if parsed.data_negate { "1" } else { "0" })
+            .arg(if parsed.reason_negate { "1" } else { "0" })
+            .arg(parsed.exclude_job_id.as_deref().unwrap_or(""))
+            .arg(
+                parsed
+                    .timestamp_value
+                    .map(|ts| ts.to_string())
+                    .unwrap_or_default(),
+            )
+            .arg(parsed.timestamp_op.as_str())
             .invoke_async(&mut redis_conn)
             .await?;
 
@@ -732,24 +840,14 @@ impl JobService {
         let prefix = &self.prefix;
         let job_prefix = format!("{}:{}:", prefix, queue_name);
 
-        let mut target_id: Option<&str> = None;
-        let mut data_kw = String::new();
-        let mut reason_kw = String::new();
+        let parsed = ParsedJobFilters::from_filters(filters);
 
-        for filter in filters {
-            match filter {
-                JobFilterType::JobId(id) => {
-                    if !id.is_empty() {
-                        target_id = Some(id.as_str());
-                    }
-                }
-                JobFilterType::Keyword(kw) => data_kw = kw.clone(),
-                JobFilterType::FailedReason(reason) => reason_kw = reason.clone(),
-            }
+        if !parsed.has_any_filter() {
+            anyhow::bail!("At least one non-empty filter is required for filtered bulk actions");
         }
 
         // Fast path: direct JobId lookup (also validates accompanying filters).
-        if let Some(id) = target_id {
+        if let Some(id) = parsed.exact_job_id.as_deref() {
             let is_in_state = self
                 .check_if_job_exists_in_a_status(prefix, queue_name, id, status, &mut redis_conn)
                 .await?;
@@ -758,34 +856,21 @@ impl JobService {
             }
 
             let job_key = format!("{}{}", job_prefix, id);
-            let (failed_reason, data): (Option<String>, Option<String>) = redis::cmd("HMGET")
-                .arg(&job_key)
-                .arg("failedReason")
-                .arg("data")
-                .query_async(&mut *redis_conn)
-                .await?;
+            let (failed_reason, data, timestamp): (Option<String>, Option<String>, Option<String>) =
+                redis::cmd("HMGET")
+                    .arg(&job_key)
+                    .arg("failedReason")
+                    .arg("data")
+                    .arg("timestamp")
+                    .query_async(&mut *redis_conn)
+                    .await?;
+            let job_ts = timestamp.and_then(|s| s.parse::<i64>().ok());
 
-            if !reason_kw.is_empty()
-                && !failed_reason
-                    .as_deref()
-                    .is_some_and(|value| value.contains(&reason_kw))
-            {
-                return Ok(Vec::new());
-            }
-
-            if !data_kw.is_empty()
-                && !data
-                    .as_deref()
-                    .is_some_and(|value| value.contains(&data_kw))
-            {
+            if !parsed.matches_job_fields(id, data.as_deref(), failed_reason.as_deref(), job_ts) {
                 return Ok(Vec::new());
             }
 
             return Ok(vec![id.to_string()]);
-        }
-
-        if data_kw.is_empty() && reason_kw.is_empty() {
-            anyhow::bail!("At least one non-empty filter is required for filtered bulk actions");
         }
 
         let is_zset = match status {
@@ -814,8 +899,18 @@ impl JobService {
                 .arg(cursor)
                 .arg(end)
                 .arg(&job_prefix)
-                .arg(&data_kw)
-                .arg(&reason_kw)
+                .arg(&parsed.data_kw)
+                .arg(&parsed.reason_kw)
+                .arg(if parsed.data_negate { "1" } else { "0" })
+                .arg(if parsed.reason_negate { "1" } else { "0" })
+                .arg(parsed.exclude_job_id.as_deref().unwrap_or(""))
+                .arg(
+                    parsed
+                        .timestamp_value
+                        .map(|ts| ts.to_string())
+                        .unwrap_or_default(),
+                )
+                .arg(parsed.timestamp_op.as_str())
                 .invoke_async(&mut redis_conn)
                 .await?;
 
