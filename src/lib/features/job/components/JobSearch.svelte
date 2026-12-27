@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Search, Square, X } from "@lucide/svelte";
+    import { Equal, EqualNot, Search, Square, X } from "@lucide/svelte";
     import TooltipContent from "components/ui/tooltip/tooltip-content.svelte";
     import TooltipTrigger from "components/ui/tooltip/tooltip-trigger.svelte";
     import Tooltip from "components/ui/tooltip/tooltip.svelte";
@@ -7,11 +7,13 @@
         useAbortJobsFetch,
         useGetJobsInQueues,
     } from "job/hooks/job.hooks.svelte";
-    import type { JobFilterType } from "job/interface/jobPayload.types";
+    import type {
+        JobFilterType,
+        TimeOperator,
+    } from "job/interface/jobPayload.types";
     import { filterJobSchema } from "job/schema/jobFilter.schema";
-    import { CircleAlert, Funnel, Hash, Type } from "lucide-svelte";
+    import { CircleAlert, Clock, Funnel, Hash, Type } from "lucide-svelte";
     import { useQueueState } from "queue/store/queueContext.svelte";
-    import DateTime from "shared/components/form/DateTime.svelte";
     import { Badge } from "shared/components/ui/badge";
     import Button from "shared/components/ui/button/button.svelte";
     import { Card } from "shared/components/ui/card";
@@ -20,48 +22,62 @@
     import { cn } from "shared/utils";
     import { defaults, superForm } from "sveltekit-superforms";
     import { zod4 } from "sveltekit-superforms/adapters";
-    import * as Dialog from "ui/dialog";
     import { Input } from "ui/input";
     import * as Popover from "ui/popover";
-    import * as Select from "ui/select/";
     import SubmitShortcut from "shared/components/form/SubmitShortcut.svelte";
     import { submitOnModEnter } from "shared/helpers/formShortcuts";
 
-    const filters: {
-        id: string;
+    type TextFilterId = "jobId" | "keyword" | "failedReason";
+    type NegateKey = "jobIdNegate" | "keywordNegate" | "failedReasonNegate";
+
+    const textFilters: {
+        id: TextFilterId;
+        negateKey: NegateKey;
         label: string;
         icon: any;
-        type: "text" | "number" | "range" | "datetime" | "select";
-        placeholder?: string;
+        placeholder: string;
     }[] = [
         {
             id: "jobId",
+            negateKey: "jobIdNegate",
             label: "Job ID",
             icon: Hash,
-            type: "text",
             placeholder: "e.g. 10255",
         },
         {
             id: "keyword",
+            negateKey: "keywordNegate",
             label: "Keyword Data",
             icon: Type,
-            type: "text",
             placeholder: "Search JSON content...",
         },
         {
             id: "failedReason",
+            negateKey: "failedReasonNegate",
             label: "Failed Reason",
             icon: CircleAlert,
-            type: "text",
             placeholder: "Error message...",
         },
     ];
+
+    function toLocalDateTimeInput(timestampMs: number): string {
+        const date = new Date(timestampMs);
+        if (Number.isNaN(date.getTime())) return "";
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    }
+
+    function fromLocalDateTimeInput(value: string): number | null {
+        if (!value.trim()) return null;
+        const ts = new Date(value).getTime();
+        return Number.isFinite(ts) ? ts : null;
+    }
 
     const queueJobsQuery = useGetJobsInQueues();
     const abortRefetch = useAbortJobsFetch();
 
     let open = $state(false);
-    let activeType = $state("JobId");
+    let activeType = $state<string>("jobId");
 
     let queueState = useQueueState();
 
@@ -92,24 +108,42 @@
         onUpdate({ form: f }) {
             if (f.valid) {
                 const formData = f.data;
-
-                // 1. String Filters)
-                const filters: JobFilterType[] = [];
+                const nextFilters: JobFilterType[] = [];
 
                 if (formData.jobId) {
-                    filters.push({ type: "JobId", value: formData.jobId });
-                }
-                if (formData.keyword) {
-                    filters.push({ type: "Keyword", value: formData.keyword });
-                }
-                if (formData.failedReason) {
-                    filters.push({
-                        type: "FailedReason",
-                        value: formData.failedReason,
+                    nextFilters.push({
+                        type: "JobId",
+                        value: formData.jobId,
+                        negate: Boolean(formData.jobIdNegate),
                     });
                 }
+                if (formData.keyword) {
+                    nextFilters.push({
+                        type: "Keyword",
+                        value: formData.keyword,
+                        negate: Boolean(formData.keywordNegate),
+                    });
+                }
+                if (formData.failedReason) {
+                    nextFilters.push({
+                        type: "FailedReason",
+                        value: formData.failedReason,
+                        negate: Boolean(formData.failedReasonNegate),
+                    });
+                }
+                if (formData.timestamp) {
+                    const parsedTs = fromLocalDateTimeInput(formData.timestamp);
+                    if (parsedTs !== null) {
+                        nextFilters.push({
+                            type: "Timestamp",
+                            value: parsedTs,
+                            operator: (formData.timestampOp ??
+                                "gte") as TimeOperator,
+                        });
+                    }
+                }
 
-                queueState.searchFilters = filters;
+                queueState.searchFilters = nextFilters;
                 queueState.active.selectedJobIds = [];
                 queueState.active.selectedJob = null;
                 queueState.active.jobViewSize = 0;
@@ -131,30 +165,33 @@
     }
 
     $effect(() => {
-        // 1. Get the full SuperValidated object
         const defaultState = defaults(zod4(filterJobSchema));
-
-        // 2. Extract the actual form data object to work with
         const nextFormData = defaultState.data;
 
-        // 3. Map your active filters array back to the form object
         if (queueState.searchFilters && queueState.searchFilters.length > 0) {
             for (const f of queueState.searchFilters) {
                 switch (f.type) {
                     case "JobId":
                         nextFormData.jobId = f.value;
+                        nextFormData.jobIdNegate = Boolean(f.negate);
                         break;
                     case "Keyword":
                         nextFormData.keyword = f.value;
+                        nextFormData.keywordNegate = Boolean(f.negate);
                         break;
                     case "FailedReason":
                         nextFormData.failedReason = f.value;
+                        nextFormData.failedReasonNegate = Boolean(f.negate);
+                        break;
+                    case "Timestamp":
+                        nextFormData.timestamp = toLocalDateTimeInput(f.value);
+                        nextFormData.timestampOp =
+                            f.operator === "lte" ? "lte" : "gte";
                         break;
                 }
             }
         }
 
-        // 4. Update the superform store with the raw data object
         $form = nextFormData;
     });
 
@@ -166,45 +203,12 @@
         activeType = id;
     }
 
-    const timeOptions = [
-        { label: "Last 1 hour", value: 60 * 60 * 1000 },
-        { label: "Last 5 hours", value: 5 * 60 * 60 * 1000 },
-        { label: "Last 1 day", value: 24 * 60 * 60 * 1000 },
-        { label: "Last 1 week", value: 7 * 24 * 60 * 60 * 1000 },
-        // { label: "Custom", value: "custom" },
-    ];
-
-    // State for custom dialogs
-    let showCustomDialog = $state(false);
-    let customTarget = $state<"createdAfter" | "createdBefore" | null>(null);
-    let customDate = $state("");
-    let customTime = $state("");
-
-    function handleSelectChange(id: string, value: string) {
-        if (value === "custom") {
-            customTarget = id as "createdAfter" | "createdBefore";
-            showCustomDialog = true;
-            return;
-        }
-
-        // Calculate timestamp: Now - Offset
-        const timestamp = Date.now() - Number(value);
-        $form[id as keyof typeof $form] = String(timestamp);
+    function toggleNegate(negateKey: NegateKey) {
+        $form[negateKey] = !$form[negateKey];
     }
 
-    function applyCustomTime() {
-        if (customDate && customTime && customTarget) {
-            // Create a Date object from the inputs (Local Time)
-            const localDateTime = new Date(`${customDate}T${customTime}`);
-            const ts = localDateTime.getTime();
-
-            $form[customTarget as keyof typeof $form] = String(ts);
-            showCustomDialog = false;
-
-            // Reset inputs for next use
-            customDate = "";
-            customTime = "";
-        }
+    function toggleTimeOperator() {
+        $form.timestampOp = $form.timestampOp === "lte" ? "gte" : "lte";
     }
 </script>
 
@@ -225,17 +229,15 @@
         </Button>
         <Separator orientation="vertical" />
 
-        <span class="text-xs font-mono text-blue-400 text-nowrap flex-nowrap"
-            >{scannedCount} / {queueState.jobCounts[
-                queueState.currentStatus
-            ]}</span
-        >
+        <span class="text-xs font-mono text-blue-400 text-nowrap flex-nowrap">
+            {scannedCount} / {queueState.jobCounts[queueState.currentStatus]}
+        </span>
 
         {#if queueState.searchFilters.length > 0}
             <Separator orientation="vertical" />
             <div class="flex flex-nowrap items-center gap-2">
-                <span class="text-xs uppercase text-gray-400 font-bold"
-                    >Matched:
+                <span class="text-xs uppercase text-gray-400 font-bold">
+                    Matched:
                 </span>
                 <span class="text-xs font-mono text-blue-400">
                     {totalJobsFetched}
@@ -269,38 +271,38 @@
     <Popover.Root bind:open>
         <Popover.Trigger>
             {#snippet child({ props })}
-                    <Tooltip>
-                        <TooltipTrigger>
-                            {#snippet child({ props: tooltipProps })}
-                                <Button
-                                    data-queue-shortcut="filter"
-                                    variant="ghost"
-                                    {...tooltipProps}
-                                    {...props}
-                                    class="gap-2 border py-1 hover:bg-card!"
-                                >
-                            <Funnel class="h-4 w-4" />
-                            {#if queueState.searchFilters.length > 0}
-                                <Badge
-                                    class="group relative h-5 min-w-5 overflow-hidden rounded-full px-0 font-mono tabular-nums transition-all hover:bg-red-500"
-                                    onclick={clearFilters}
-                                >
-                                    <span
-                                        class="inline-flex items-center group-hover:hidden"
+                <Tooltip>
+                    <TooltipTrigger>
+                        {#snippet child({ props: tooltipProps })}
+                            <Button
+                                data-queue-shortcut="filter"
+                                variant="ghost"
+                                {...tooltipProps}
+                                {...props}
+                                class="gap-2 border py-1 hover:bg-card!"
+                            >
+                                <Funnel class="h-4 w-4" />
+                                {#if queueState.searchFilters.length > 0}
+                                    <Badge
+                                        class="group relative h-5 min-w-5 overflow-hidden rounded-full px-0 font-mono tabular-nums transition-all hover:bg-red-500"
+                                        onclick={clearFilters}
                                     >
-                                        {queueState.searchFilters.length}
-                                    </span>
+                                        <span
+                                            class="inline-flex items-center group-hover:hidden"
+                                        >
+                                            {queueState.searchFilters.length}
+                                        </span>
 
-                                    <span
-                                        class="hidden items-center group-hover:inline-flex"
-                                    >
-                                        <X class="h-1 w-1" />
-                                    </span>
-                                </Badge>
-                            {/if}
-                                </Button>
-                            {/snippet}
-                        </TooltipTrigger>
+                                        <span
+                                            class="hidden items-center group-hover:inline-flex"
+                                        >
+                                            <X class="h-1 w-1" />
+                                        </span>
+                                    </Badge>
+                                {/if}
+                            </Button>
+                        {/snippet}
+                    </TooltipTrigger>
                     <TooltipContent>
                         Advanced Search
                         <kbd
@@ -313,11 +315,11 @@
             {/snippet}
         </Popover.Trigger>
 
-        <Popover.Content class="w-125 p-0" align="end">
+        <Popover.Content class="w-150 max-w-[95vw] p-0" align="end">
             <div class="px-4 py-3 bg-muted/40 border-b">
                 <h4 class="font-medium text-sm">Filter Jobs</h4>
                 <p class="text-xs text-muted-foreground">
-                    Select a category and enter a value.
+                    Click the operator button to toggle matching mode.
                 </p>
             </div>
 
@@ -327,19 +329,22 @@
                         class="text-xs text-muted-foreground bg-muted/20 text-left"
                     >
                         <tr>
-                            <th class="px-4 py-2 font-medium w-45">Category</th>
+                            <th class="px-4 py-2 font-medium w-40">Category</th>
                             <th class="px-4 py-2 font-medium">Value</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {#each filters as filter}
+                        {#each textFilters as filter}
                             {@const isActive = activeType === filter.id}
+                            {@const isNegated = Boolean(
+                                $form[filter.negateKey],
+                            )}
                             {@const errorKey =
                                 filter.id as keyof typeof $errors}
 
                             <tr
                                 class={cn(
-                                    "border-b last:border-0 transition-colors cursor-pointer",
+                                    "border-b transition-colors cursor-pointer",
                                     isActive
                                         ? "bg-blue-50/50 dark:bg-blue-900/10"
                                         : "hover:bg-muted/50",
@@ -347,161 +352,219 @@
                                 onclick={() => activate(filter.id)}
                             >
                                 <td class="px-4 py-3 align-middle">
-                                    <div class="flex items-center gap-3">
-                                        <div
-                                            class="flex items-center gap-2 text-foreground"
-                                        >
-                                            <filter.icon
-                                                class="h-3.5 w-3.5 opacity-70"
-                                            />
-                                            <span>{filter.label}</span>
-                                        </div>
+                                    <div
+                                        class="flex items-center gap-2 text-foreground"
+                                    >
+                                        <filter.icon
+                                            class="h-3.5 w-3.5 opacity-70"
+                                        />
+                                        <span>{filter.label}</span>
                                     </div>
                                 </td>
 
                                 <td class="px-4 py-2">
                                     <div class="flex flex-col gap-1">
-                                        {#if filter.type === "select"}
-                                            <Select.Root
-                                                type="single"
-                                                onValueChange={(value) =>
-                                                    handleSelectChange(
-                                                        filter.id,
-                                                        value,
-                                                    )}
-                                            >
-                                                <Select.Trigger
-                                                    class="w-full flex items-center justify-between"
-                                                >
-                                                    {#if $form[filter.id as keyof typeof $form]}
-                                                        <span
-                                                            class="text-blue-400"
-                                                        >
-                                                            {new Date(
-                                                                Number(
-                                                                    $form[
-                                                                        filter.id as keyof typeof $form
-                                                                    ],
-                                                                ),
-                                                            ).toLocaleString()}
-                                                        </span>
-                                                        <Badge
-                                                            class="group relative h-5 min-w-5 overflow-hidden rounded-full px-0 font-mono tabular-nums transition-all"
-                                                            onclick={() => {
-                                                                $form[
-                                                                    filter.id as keyof typeof $form
-                                                                ] = "";
-                                                            }}
-                                                            variant={"outline"}
-                                                        >
-                                                            <span
-                                                                class="items-center group:hover:text-red-500"
-                                                            >
-                                                                <X
-                                                                    class="h-1 w-1"
-                                                                />
-                                                            </span>
-                                                        </Badge>
-                                                    {:else}
-                                                        Select range
-                                                    {/if}</Select.Trigger
-                                                >
-                                                <Select.Content>
-                                                    {#each timeOptions as opt}
-                                                        <Select.Item
-                                                            value={String(
-                                                                opt.value,
-                                                            )}
-                                                            >{opt.label}</Select.Item
-                                                        >
-                                                    {/each}
-                                                    <Dialog.Root
-                                                        bind:open={
-                                                            showCustomDialog
-                                                        }
-                                                    >
-                                                        <Dialog.Content
-                                                            class="sm:max-w-100"
-                                                        >
-                                                            <Dialog.Header>
-                                                                <Dialog.Title
-                                                                    >Pick Custom
-                                                                    Time</Dialog.Title
-                                                                >
-                                                                <Dialog.Description
-                                                                >
-                                                                    Select a
-                                                                    specific
-                                                                    date and
-                                                                    time to
-                                                                    filter jobs
-                                                                    for <strong
-                                                                        >{customTarget ===
-                                                                        "createdAfter"
-                                                                            ? "Created After"
-                                                                            : "Created Before"}</strong
-                                                                    >.
-                                                                </Dialog.Description>
-                                                            </Dialog.Header>
-                                                            <DateTime />
-                                                            <Dialog.Footer>
-                                                                <Button
-                                                                    variant="outline"
-                                                                    onclick={() =>
-                                                                        (showCustomDialog = false)}
-                                                                    >Cancel</Button
-                                                                >
-                                                                <Button
-                                                                    type="submit"
-                                                                    onclick={applyCustomTime}
-                                                                    >Save
-                                                                    Timestamp</Button
-                                                                >
-                                                            </Dialog.Footer>
-                                                        </Dialog.Content>
-                                                    </Dialog.Root>
-                                                </Select.Content>
-                                            </Select.Root>
-                                        {:else}
-                                            <Input
-                                                type={filter.type}
+                                        <div class="flex items-center gap-1.5">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
                                                 class={cn(
-                                                    "h-8 bg-background",
+                                                    "h-8 w-10 shrink-0 px-0 bg-background! hover:bg-muted cursor-pointer",
+                                                    isNegated
+                                                        ? "border-amber-500/50 text-amber-500 hover:text-amber-500"
+                                                        : "text-foreground",
+                                                )}
+                                                title={isNegated
+                                                    ? "Not equal / does not include (click to switch to =)"
+                                                    : "Equal / includes (click to switch to !=)"}
+                                                aria-label={`Toggle operator for ${filter.label}`}
+                                                aria-pressed={isNegated}
+                                                onclick={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleNegate(
+                                                        filter.negateKey,
+                                                    );
+                                                }}
+                                            >
+                                                {#if isNegated}
+                                                    <EqualNot
+                                                        class="h-3.5 w-3.5"
+                                                    />
+                                                {:else}
+                                                    <Equal
+                                                        class="h-3.5 w-3.5"
+                                                    />
+                                                {/if}
+                                            </Button>
+
+                                            <Input
+                                                type="text"
+                                                class={cn(
+                                                    "h-8 bg-background flex-1",
                                                     $errors[errorKey] &&
                                                         "border-destructive focus-visible:ring-destructive",
                                                 )}
-                                                placeholder={filter.placeholder}
-                                                bind:value={
-                                                    $form[
-                                                        filter.id as keyof typeof $form
-                                                    ]
-                                                }
+                                                placeholder={isNegated
+                                                    ? `Exclude: ${filter.placeholder}`
+                                                    : filter.placeholder}
+                                                bind:value={$form[filter.id]}
                                                 onfocus={() =>
                                                     activate(filter.id)}
                                                 onkeydown={(e) =>
                                                     e.key === "Enter" &&
                                                     handleApply()}
                                             />
-                                            {#if $errors[errorKey]}
-                                                <span
-                                                    class="text-[10px] text-destructive font-medium"
+
+                                            {#if $form[filter.id]}
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                                                    aria-label={`Clear ${filter.label} filter`}
+                                                    onclick={(e) => {
+                                                        e.stopPropagation();
+                                                        $form[filter.id] = "";
+                                                    }}
                                                 >
-                                                    {$errors[errorKey]}
-                                                </span>
+                                                    <X class="h-3.5 w-3.5" />
+                                                </Button>
                                             {/if}
+                                        </div>
+                                        {#if $errors[errorKey]}
+                                            <span
+                                                class="text-[10px] text-destructive font-medium"
+                                            >
+                                                {$errors[errorKey]}
+                                            </span>
                                         {/if}
                                     </div>
                                 </td>
                             </tr>
                         {/each}
+
+                        <!-- Time filter row -->
+                        <tr
+                            class={cn(
+                                "border-b last:border-0 transition-colors cursor-pointer",
+                                activeType === "timestamp"
+                                    ? "bg-blue-50/50 dark:bg-blue-900/10"
+                                    : "hover:bg-muted/50",
+                            )}
+                            onclick={() => activate("timestamp")}
+                        >
+                            <td class="px-4 py-3 align-middle">
+                                <div
+                                    class="flex items-center gap-2 text-foreground"
+                                >
+                                    <Clock class="h-3.5 w-3.5 opacity-70" />
+                                    <span>Time</span>
+                                </div>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <div class="flex flex-col gap-1">
+                                    <div class="flex items-center gap-1.5">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            class="h-8 w-10 shrink-0 px-0 bg-background! text-primary hover:bg-primary/20 hover:text-primary cursor-pointer"
+                                            title={$form.timestampOp === "lte"
+                                                ? "Less than or equal (click to switch to >=)"
+                                                : "Greater than or equal (click to switch to <=)"}
+                                            aria-label="Toggle time comparison operator"
+                                            onclick={(e) => {
+                                                e.stopPropagation();
+                                                toggleTimeOperator();
+                                            }}
+                                        >
+                                            {#if $form.timestampOp === "lte"}
+                                                <svg
+                                                    class="h-3.5 w-3.5"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path d="m18 5-12 5 12 5" />
+                                                    <path d="M6 19h12" />
+                                                </svg>
+                                            {:else}
+                                                <svg
+                                                    class="h-3.5 w-3.5"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path d="m6 5 12 5-12 5" />
+                                                    <path d="M6 19h12" />
+                                                </svg>
+                                            {/if}
+                                        </Button>
+
+                                        <Input
+                                            type="datetime-local"
+                                            step="1"
+                                            class={cn(
+                                                "h-8 bg-background flex-1 font-mono text-xs",
+                                                $errors.timestamp &&
+                                                    "border-destructive focus-visible:ring-destructive",
+                                            )}
+                                            bind:value={$form.timestamp}
+                                            onfocus={() =>
+                                                activate("timestamp")}
+                                            onkeydown={(e) =>
+                                                e.key === "Enter" &&
+                                                handleApply()}
+                                        />
+
+                                        {#if $form.timestamp}
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                                                aria-label="Clear time filter"
+                                                onclick={(e) => {
+                                                    e.stopPropagation();
+                                                    $form.timestamp = "";
+                                                }}
+                                            >
+                                                <X class="h-3.5 w-3.5" />
+                                            </Button>
+                                        {/if}
+                                    </div>
+                                    {#if $errors.timestamp}
+                                        <span
+                                            class="text-[10px] text-destructive font-medium"
+                                        >
+                                            {$errors.timestamp}
+                                        </span>
+                                    {/if}
+                                </div>
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
 
             <div class="p-3 border-t bg-muted/20 flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onclick={() => (open = false)}
-                    >Cancel</Button
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onclick={() => (open = false)}
                 >
+                    Cancel
+                </Button>
                 <Button size="sm" onclick={handleApply}>
                     Apply Filter
                     <SubmitShortcut />
