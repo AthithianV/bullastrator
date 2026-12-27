@@ -1,4 +1,4 @@
-# Plan 9: Testing Without Faking Redis and Shipping Strict Rust in CI
+# Plan 14: Testing Without Faking Redis and Shipping Strict Rust in CI
 
 > Status: **📅 planned** · Cross-cutting verification for v1.0
 
@@ -49,7 +49,7 @@ desktop process or takes down the web server for every connected team member.
 
 - Expand `bullastrator_web` HTTP integration coverage across all endpoints and
   negative authorization paths (`401` / `403`, including `PLAN_7` queue grants).
-- Wire the Redis-backed `QueueService` / `JobService` / `PLAN_8` driver test
+- Wire the Redis-backed `QueueService` / `JobService` / `PLAN_13` driver test
   harness into CI.
 - Add `npm run check` (`svelte-check`) to CI, unit-test `apiServices/*` and
   permission helpers, and run a Playwright smoke flow (`register` → `login` →

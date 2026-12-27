@@ -1,6 +1,6 @@
 # Plan 7: Bringing RBAC Down to Individual Queues
 
-> Status: **📅 planned** · Required for v1.0 (`crates/docs/user_management.md`)
+> Status: **✅ done** · Required for v1.0 (`crates/docs/user_management.md`)
 
 Right now, Bullastrator's web RBAC stops at the **connection** boundary. If a
 workspace `MEMBER` is granted `EDITOR` on a Redis connection, they can inspect
