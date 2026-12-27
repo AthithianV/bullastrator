@@ -166,6 +166,16 @@ impl FolderRepository {
         Ok(result.rows_affected())
     }
 
+    /// The connection a queue belongs to, or `None` when the queue does not exist.
+    pub async fn get_queue_connection_id(&self, queue_id: &str) -> Result<Option<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT connection_id FROM queues WHERE id = ?")
+                .bind(queue_id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
     pub async fn toggle_queue_in_folder(&self, folder_id: &str, queue_id: &str) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         let existing = sqlx::query_scalar::<_, i64>(

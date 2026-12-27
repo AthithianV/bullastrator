@@ -70,11 +70,10 @@ impl QueueRepository {
             SELECT
                 id,
                 connection_id,
-                queue_name,
-                display_name,
+                queue_name
             FROM queues
             WHERE connection_id = ?
-            ORDER BY sort_order, queue_name COLLATE NOCASE, id
+            ORDER BY queue_name COLLATE NOCASE, id
             "#,
         )
         .bind(connection_id)
@@ -93,7 +92,7 @@ impl QueueRepository {
             SELECT
                 id,
                 connection_id,
-                queue_name,
+                queue_name
             FROM queues
             WHERE connection_id = ?
               AND queue_name = ?

@@ -495,9 +495,29 @@ impl ConnectionRepository {
         Ok(())
     }
 
+    /// True when the connection has a stored (non-empty) Redis password.
+    pub async fn has_password(&self, id: &str) -> Result<bool> {
+        let stored: Option<Option<String>> =
+            sqlx::query_scalar("SELECT password FROM connections WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(stored
+            .flatten()
+            .is_some_and(|password| !password.is_empty()))
+    }
+
     pub async fn update(&self, id: &str, data: UpdateConnection) -> Result<Connection> {
         let should_update_username = data.username.is_some();
         let should_update_password = data.password.is_some();
+        // Defence in depth for the service-level guard: if the credential is being
+        // pointed at a different endpoint (host, port or TLS) and no new password came
+        // with the request, drop the stored password rather than replay it to the new
+        // target. In a SQLite UPDATE the right-hand side of SET still sees the old row,
+        // so these comparisons are against the pre-update values.
+        let host_for_compare = data.host.clone();
+        let port_for_compare = data.port;
+        let tls_for_compare = data.is_tls_enabled;
         let result = sqlx::query(
             r#"
             UPDATE
@@ -507,7 +527,14 @@ impl ConnectionRepository {
                 host = COALESCE(?, host),
                 port = COALESCE(?, port),
                 username = CASE WHEN ? THEN NULLIF(?, '') ELSE username END,
-                password = CASE WHEN ? THEN NULLIF(?, '') ELSE password END,
+                password = CASE
+                    WHEN ? THEN NULLIF(?, '')
+                    WHEN (? IS NOT NULL AND ? <> host)
+                      OR (? IS NOT NULL AND ? <> port)
+                      OR (? IS NOT NULL AND ? <> is_tls_enabled)
+                    THEN NULL
+                    ELSE password
+                END,
                 db = COALESCE(?, db),
                 bullmq_prefix = COALESCE(?, bullmq_prefix),
                 is_tls_enabled = COALESCE(?, is_tls_enabled),
@@ -523,6 +550,12 @@ impl ConnectionRepository {
         .bind(data.username)
         .bind(should_update_password)
         .bind(data.password)
+        .bind(host_for_compare.clone())
+        .bind(host_for_compare)
+        .bind(port_for_compare)
+        .bind(port_for_compare)
+        .bind(tls_for_compare)
+        .bind(tls_for_compare)
         .bind(data.db)
         .bind(data.bullmq_prefix)
         .bind(data.is_tls_enabled)

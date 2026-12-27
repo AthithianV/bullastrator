@@ -410,7 +410,7 @@
                                         }}
                                     >
                                         <div
-                                            class="px-3 py-2 font-mono text-base text-muted-foreground whitespace-nowrap truncate"
+                                            class="px-3 py-2 font-mono text-sm text-muted-foreground whitespace-nowrap truncate"
                                             title={formatExactTime(
                                                 entry.createdAt,
                                             )}
@@ -419,7 +419,7 @@
                                         </div>
                                         {#if runtime.isWeb}
                                             <div
-                                                class="px-3 py-2 text-base text-foreground truncate"
+                                                class="px-3 py-2 text-sm text-foreground truncate"
                                             >
                                                 {entry.userEmail}
                                             </div>
@@ -429,7 +429,7 @@
                                         >
                                             <span
                                                 class={cn(
-                                                    "inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-sm font-semibold max-w-full truncate",
+                                                    "inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-xs font-semibold max-w-full truncate",
                                                     actionBadgeClass(
                                                         entry.action,
                                                     ),
@@ -439,7 +439,7 @@
                                             </span>
                                         </div>
                                         <div
-                                            class="px-3 py-2 font-mono text-base text-muted-foreground truncate"
+                                            class="px-3 py-2 font-mono text-sm text-muted-foreground truncate"
                                         >
                                             {#if entry.connectionName || entry.queueName}
                                                 {entry.connectionName ||
@@ -459,7 +459,7 @@
                                             {/if}
                                         </div>
                                         <div
-                                            class="px-3 py-2 text-base text-foreground min-w-0"
+                                            class="px-3 py-2 text-sm text-foreground min-w-0"
                                         >
                                             <Tooltip>
                                                 <TooltipTrigger>
@@ -473,7 +473,7 @@
                                                     {/snippet}
                                                 </TooltipTrigger>
                                                 <TooltipContent
-                                                    class="max-w-md max-h-48 overflow-auto break-words"
+                                                    class="max-w-md max-h-48 overflow-auto wrap-break-words"
                                                 >
                                                     {entry.summary}
                                                 </TooltipContent>

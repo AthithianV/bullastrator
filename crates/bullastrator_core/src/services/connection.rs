@@ -200,10 +200,24 @@ impl ConnectionService {
             .await?
             .context("Connection not found")?;
         if connection.workspace_id != workspace_id {
-            bail!("Connection does not belong to the active workspace");
+            return Err(WorkspacePermissionError::Denied(
+                "Connection does not belong to the active workspace".into(),
+            )
+            .into());
         }
         connection.is_syncing = self.is_connection_syncing(&connection.id);
         Ok((workspace_id, connection))
+    }
+
+    /// Workspace-admin check that is not tied to an existing connection. Used by the
+    /// endpoints that probe an arbitrary Redis host, so that reaching them needs the same
+    /// role as creating a connection does.
+    pub async fn authorize_workspace_admin(&self, user_id: &str) -> Result<String> {
+        let workspace_id = self.active_workspace(user_id).await?;
+        self.workspaces
+            .check_permission(&workspace_id, user_id, WorkspaceRole::ADMIN)
+            .await?;
+        Ok(workspace_id)
     }
 
     pub async fn authorize_admin(&self, connection_id: &str, user_id: &str) -> Result<Connection> {
@@ -556,6 +570,33 @@ impl ConnectionService {
         request: UpdateConnection,
     ) -> Result<Connection> {
         self.authorize_admin(connection_id, user_id).await?;
+
+        let current = self
+            .repository
+            .get_details_by_id(connection_id)
+            .await?
+            .context("Connection not found")?;
+        let retargets_credential = request
+            .host
+            .as_deref()
+            .is_some_and(|host| host != current.host)
+            || request.port.is_some_and(|port| port != current.port)
+            || request
+                .is_tls_enabled
+                .is_some_and(|enabled| enabled != current.is_tls_enabled);
+        let supplies_password = request
+            .password
+            .as_deref()
+            .is_some_and(|password| !password.is_empty());
+        if retargets_credential
+            && !supplies_password
+            && self.repository.has_password(connection_id).await?
+        {
+            bail!(
+                "Re-enter the Redis password to change the host, port, or TLS setting of this connection"
+            );
+        }
+
         let mut request = request;
         if request.password.is_some() {
             request.password = encrypt_password(request.password)?;
@@ -627,9 +668,22 @@ pub async fn test_redis_connection_service(data: &CreateConnection) -> crate::er
     Ok(response == "PONG")
 }
 
+/// The lowest Redis version BullMQ, and therefore this app, works against.
+pub const MINIMUM_REDIS_VERSION: &str = "6.2.0";
+
+/// True when `version` is new enough to be usable.
+pub fn is_supported_redis_version(version: &str) -> Result<bool> {
+    Ok(Version::parse(version)? >= Version::parse(MINIMUM_REDIS_VERSION)?)
+}
+
+/// Connects to a Redis server and reports the version it advertises.
+///
+/// Every error here describes the caller-supplied endpoint — refused connection, timeout,
+/// wrong password — so callers that accept an arbitrary host must not pass these messages
+/// back to the client.
 #[tracing::instrument(skip(data), fields(host = %data.host, port = data.port), err)]
-pub async fn check_redis_version(data: &CreateConnection) -> Result<()> {
-    tracing::debug!("checking Redis server version");
+pub async fn probe_redis_version(data: &CreateConnection) -> Result<String> {
+    tracing::debug!("probing Redis server version");
     let url = create_redis_url(
         &data.host,
         data.port,
@@ -653,11 +707,14 @@ pub async fn check_redis_version(data: &CreateConnection) -> Result<()> {
         .find_map(|line| line.strip_prefix("redis_version:"))
         .context("Could not find redis_version in INFO output")?
         .trim();
-    if Version::parse(version)? < Version::parse("6.2.0")? {
-        bail!(
-            "Redis version {} is unsupported. Please use Redis 6.2 or higher.",
-            version
-        );
+    Ok(version.to_string())
+}
+
+#[tracing::instrument(skip(data), fields(host = %data.host, port = data.port), err)]
+pub async fn check_redis_version(data: &CreateConnection) -> Result<()> {
+    let version = probe_redis_version(data).await?;
+    if !is_supported_redis_version(&version)? {
+        bail!("Redis version {version} is unsupported. Please use Redis 6.2 or higher.");
     }
     Ok(())
 }

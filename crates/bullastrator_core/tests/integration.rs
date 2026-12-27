@@ -3,6 +3,8 @@ mod common;
 mod connection;
 mod job;
 mod queue;
+mod rbac;
+mod security;
 mod tab;
 mod user;
 mod utils;

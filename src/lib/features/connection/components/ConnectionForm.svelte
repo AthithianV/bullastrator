@@ -62,8 +62,15 @@
             SPA: true,
             dataType: "json",
             invalidateAll: false,
+            // Never reset automatically: the form is only cleared after a
+            // successful submission (see below), so the user's input survives
+            // a failed create/update and can be corrected and retried.
+            resetForm: false,
             async onUpdate({ form: f }) {
                 if (!f.valid) return;
+
+                errorTitle = null;
+                errorDescription = null;
 
                 if (f.data.username && !f.data.password) {
                     errorTitle = "Invalid data";
@@ -81,6 +88,10 @@
                         });
                     } else {
                         connection = await createConnection(f.data);
+                    }
+
+                    if (!connectionId) {
+                        reset();
                     }
 
                     if (onComplete) {
@@ -105,6 +116,10 @@
                         errorTitle = "DNS Error";
                         errorDescription =
                             "Could not resolve the Host address.";
+                    } else if (msg.includes("Re-enter the Redis password")) {
+                        errorTitle = "Password required";
+                        errorDescription =
+                            "Enter the Redis password again to point this connection at a different host, port, or TLS setting.";
                     } else if (msg.includes("invalid password")) {
                         errorTitle = "Authentication Failed";
                         errorDescription = "Please check your Redis password.";

@@ -8,7 +8,10 @@ use axum_extra::extract::{
     cookie::{Cookie, SameSite},
 };
 use bullastrator_core::{
-    models::user::{AuthResponse, LoginRequest, RegisterRequest},
+    models::user::{
+        AuthResponse, CreateUserRequest, LoginRequest, PasswordSetupGrant, RegisterRequest,
+        SetPasswordRequest,
+    },
     services::audit_log::AuditEvent,
     state::AppState,
 };
@@ -36,7 +39,7 @@ pub(crate) async fn register(
             source: "web",
         })
         .await;
-    let cookie = session_cookie(&response.token, state.settings.secure_cookies);
+    let cookie = session_cookie(&response.token);
     Ok((jar.add(cookie), Json(response)))
 }
 
@@ -63,7 +66,7 @@ pub(crate) async fn login(
             source: "web",
         })
         .await;
-    let cookie = session_cookie(&response.token, state.settings.secure_cookies);
+    let cookie = session_cookie(&response.token);
     Ok((jar.add(cookie), Json(response)))
 }
 
@@ -80,7 +83,7 @@ pub(crate) async fn logout(
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(state.settings.secure_cookies)
+        .secure(true)
         .build();
     Ok((
         jar.remove(removal),
@@ -88,12 +91,16 @@ pub(crate) async fn logout(
     ))
 }
 
-fn session_cookie(token: &str, secure: bool) -> Cookie<'static> {
+/// The session cookie is always marked `Secure`: the token must never travel over a
+/// plain-HTTP hop. Browsers treat `localhost` and `127.0.0.1` as trustworthy origins and
+/// still store it there, so local development is unaffected; any other host has to be
+/// served over HTTPS.
+fn session_cookie(token: &str) -> Cookie<'static> {
     Cookie::build(("session", token.to_owned()))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
-        .secure(secure)
+        .secure(true)
         .build()
 }
 
@@ -146,6 +153,108 @@ pub(crate) async fn update_user_global_role(
         })
         .await;
     Ok(Json(updated))
+}
+
+/// Public: tells the sign-in screen whether to offer self-registration. Only true while
+/// the instance has no accounts at all, i.e. while the first global admin is being set up.
+pub(crate) async fn registration_status(
+    State(state): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let open = state.users.registration_is_open().await?;
+    Ok(Json(serde_json::json!({ "open": open })))
+}
+
+pub(crate) async fn create_user(
+    State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::Extension<AuthenticatedUser>,
+    Json(request): Json<CreateUserRequest>,
+) -> ApiResult<Json<PasswordSetupGrant>> {
+    let grant = state.users.create_user(&actor.id, request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.create",
+            resource_type: "user",
+            resource_id: Some(&grant.user.id),
+            summary: format!("Created account {}", grant.user.email),
+            metadata: Some(serde_json::json!({
+                "targetEmail": grant.user.email,
+                "role": grant.user.role,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(grant))
+}
+
+pub(crate) async fn reissue_password_setup_token(
+    State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::Extension<AuthenticatedUser>,
+    Path(target_user_id): Path<String>,
+) -> ApiResult<Json<PasswordSetupGrant>> {
+    let grant = state
+        .users
+        .reissue_password_setup_token(&actor.id, &target_user_id)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.setup_token_reissue",
+            resource_type: "user",
+            resource_id: Some(&grant.user.id),
+            summary: format!("Issued a new password setup link for {}", grant.user.email),
+            metadata: Some(serde_json::json!({ "targetEmail": grant.user.email })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(grant))
+}
+
+/// Public: the setup token is itself the credential. A wrong or spent token gives one
+/// generic error, so the endpoint cannot be used to confirm that a token or account exists.
+pub(crate) async fn set_password(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(request): Json<SetPasswordRequest>,
+) -> ApiResult<(CookieJar, Json<AuthResponse>)> {
+    let response = state
+        .users
+        .set_password_with_token(&request.token, &request.password)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &response.user.id,
+            user_email: Some(&response.user.email),
+            workspace_id: None,
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "user.set_password",
+            resource_type: "user",
+            resource_id: Some(&response.user.id),
+            summary: format!(
+                "{} set their password from a setup link",
+                response.user.email
+            ),
+            metadata: None,
+            source: "web",
+        })
+        .await;
+    let cookie = session_cookie(&response.token);
+    Ok((jar.add(cookie), Json(response)))
 }
 
 pub(crate) async fn list_roles(

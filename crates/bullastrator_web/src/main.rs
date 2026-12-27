@@ -6,7 +6,7 @@ use bullastrator_web::server::serve;
 async fn main() -> Result<()> {
     init_tracing();
 
-    let pool = bullastrator_storage::initialize_database().await?;
+    let pool = bullastrator_storage::initialize_database(true).await?;
     let state = AppState::new(pool).await?;
     serve(state, ([127, 0, 0, 1], 3000).into()).await
 }

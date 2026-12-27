@@ -64,7 +64,7 @@ pub fn default_port() -> u16 {
 }
 
 pub fn default_db_path() -> PathBuf {
-    default_database_path()
+    default_database_path(true)
 }
 
 pub fn default_theme_color() -> String {

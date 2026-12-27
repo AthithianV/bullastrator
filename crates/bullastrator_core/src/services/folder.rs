@@ -1,6 +1,9 @@
 use anyhow::{Context, Result, bail};
 use bullastrator_storage::{
-    models::{ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder},
+    models::{
+        ConnectionRole, CreateFolder, CreateTab, Folder, FolderWithQueues, UpdateFolder,
+        WorkspacePermissionError,
+    },
     repositories::FolderRepository,
 };
 
@@ -232,9 +235,41 @@ impl FolderService {
         queue_id: &str,
         user_id: &str,
     ) -> Result<bool> {
-        let _folder = self
+        let folder = self
             .folder_for_user(folder_id, user_id, ConnectionRole::EDITOR)
             .await?;
+
+        // Folder membership drives inherited queue permissions, so editing a folder must
+        // not become a way to grant yourself access to a queue you cannot already edit,
+        // nor to pull in a queue from another connection.
+        let queue_connection_id = self
+            .repository
+            .get_queue_connection_id(queue_id)
+            .await?
+            .context("Queue not found")?;
+        if queue_connection_id != folder.connection_id {
+            return Err(WorkspacePermissionError::Denied(
+                "Queue does not belong to this folder's connection".into(),
+            )
+            .into());
+        }
+
+        let effective = self
+            .connections
+            .load_effective_access(&folder.connection_id, user_id)
+            .await?;
+        if !effective.can_manage_folders() {
+            let queue_role = effective
+                .queue_role(queue_id)
+                .ok_or(WorkspacePermissionError::NoQueueAccess)?;
+            if queue_role.level() < ConnectionRole::EDITOR.level() {
+                return Err(WorkspacePermissionError::Denied(
+                    "Editor access to this queue is required to change its folders".into(),
+                )
+                .into());
+            }
+        }
+
         self.repository
             .toggle_queue_in_folder(folder_id, queue_id)
             .await

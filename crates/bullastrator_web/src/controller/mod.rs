@@ -12,6 +12,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use bullastrator_storage::models::WorkspacePermissionError;
 
 pub(crate) async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok"}))
@@ -33,10 +34,30 @@ impl From<bullastrator_core::error::BullastratorError> for ApiError {
     }
 }
 
+impl ApiError {
+    /// A refusal from the permission model is a 403; everything else is a 400.
+    ///
+    /// The whole error chain is walked, so a denial still reports 403 after a caller
+    /// has wrapped it with `.context(...)`. The test is the error's *type*, never its
+    /// message, which is why the refusals that used to be bare `bail!` strings are now
+    /// [`WorkspacePermissionError::Denied`].
+    fn status(&self) -> StatusCode {
+        if self
+            .0
+            .chain()
+            .any(|cause| cause.is::<WorkspacePermissionError>())
+        {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::BAD_REQUEST
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (
-            StatusCode::BAD_REQUEST,
+            self.status(),
             Json(serde_json::json!({"error": self.0.to_string()})),
         )
             .into_response()

@@ -5,7 +5,11 @@
     import { Input } from "ui/input";
     import { Label } from "ui/label";
     import AuthCard from "./AuthCard.svelte";
-    import { useCheckSession, useLogin } from "../hooks/user.hooks";
+    import {
+        useCheckSession,
+        useLogin,
+        useRegistrationStatus,
+    } from "../hooks/user.hooks";
     import { Eye } from "@lucide/svelte";
     import { submitOnModEnter } from "shared/helpers/formShortcuts";
 
@@ -16,6 +20,9 @@
     let checkingSession = $state(true);
     const login = useLogin();
     const checkSession = useCheckSession();
+    // Self-registration only exists to create the very first account. Once the instance
+    // has one, accounts come from a Global Admin, so the link would lead nowhere.
+    const registrationStatus = useRegistrationStatus();
 
     onMount(async () => {
         if (await checkSession()) {
@@ -90,13 +97,20 @@
                 </Button>
             </div>
 
-            <p class="text-center text-sm text-muted-foreground">
-                Need an account?
-                <a
-                    class="text-primary underline-offset-4 hover:underline"
-                    href="/register">Register</a
-                >
-            </p>
+            {#if registrationStatus.data?.open}
+                <p class="text-center text-sm text-muted-foreground">
+                    Need an account?
+                    <a
+                        class="text-primary underline-offset-4 hover:underline"
+                        href="/register">Register</a
+                    >
+                </p>
+            {:else}
+                <p class="text-center text-sm text-muted-foreground">
+                    Accounts are created by an administrator. Ask yours for a
+                    setup link.
+                </p>
+            {/if}
         </form>
     </AuthCard>
 {:else}

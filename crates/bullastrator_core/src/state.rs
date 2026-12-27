@@ -34,7 +34,6 @@ pub struct AppState {
 pub struct ServerSettings {
     pub theme_color: String,
     pub vpn_restricted: bool,
-    pub secure_cookies: bool,
 }
 
 impl Default for ServerSettings {
@@ -42,7 +41,6 @@ impl Default for ServerSettings {
         Self {
             theme_color: "#00CADB".into(),
             vpn_restricted: false,
-            secure_cookies: false,
         }
     }
 }
