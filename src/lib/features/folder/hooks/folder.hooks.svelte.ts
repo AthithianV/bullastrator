@@ -1,9 +1,14 @@
-import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+import {
+  createInfiniteQuery,
+  createMutation,
+  createQuery,
+  useQueryClient,
+} from "@tanstack/svelte-query";
 import { invokeWrapper } from "shared/helpers/invokeWrapper";
 import { useFolderState } from "../store/folder.context.svelte";
-import type { ReadQueueWithCounts } from "queue/interface/queue.types";
 import type {
   CreateFolderModel,
+  FolderQueuePage,
   ReadFolderModel,
   ReadFolderWithQueuesModel,
 } from "../interface/folder.types";
@@ -15,6 +20,7 @@ import { queueStore } from "queue/store/queueStore.svelte";
 
 // Unique keys for caching
 export const FOLDER_QUERY_KEY = ["folder"];
+export const FOLDER_QUEUE_PAGE_SIZE = 50;
 
 // --- QUERY HOOKS (READ) ---
 
@@ -82,21 +88,35 @@ export const useGetFolderById = () => {
 };
 
 /**
- * 🎣 Hook to fetch all queues linked to a specific folder.
+ * 🎣 Hook to fetch paginated queues linked to a specific folder.
  */
-export const useGetQueuesOfFolder = () => {
+export const useGetQueuesOfFolder = (search: () => string = () => "") => {
   let folderState = useFolderState();
-  return createQuery(() => {
+  return createInfiniteQuery<FolderQueuePage, Error>(() => {
+    const normalizedSearch = search().trim();
     const isAllQueuesSyncing =
       folderState.tabId === folderState.connectionId &&
       queueStore.isConnectionSyncing(folderState.connectionId);
 
     return {
-      queryKey: [...FOLDER_QUERY_KEY, "queues", folderState.tabId],
-      queryFn: () =>
-        invokeWrapper<ReadQueueWithCounts[]>("get_queues_for_folder", {
+      queryKey: [
+        ...FOLDER_QUERY_KEY,
+        "queues",
+        folderState.tabId,
+        normalizedSearch,
+      ],
+      initialPageParam: 0,
+      queryFn: ({ pageParam }) =>
+        invokeWrapper<FolderQueuePage>("get_queues_for_folder", {
           folderId: folderState.tabId,
+          search: normalizedSearch || undefined,
+          limit: FOLDER_QUEUE_PAGE_SIZE,
+          offset: Number(pageParam) || 0,
         }),
+      getNextPageParam: (lastPage) => {
+        const nextOffset = lastPage.offset + lastPage.items.length;
+        return nextOffset < lastPage.total ? nextOffset : undefined;
+      },
       enabled: !!folderState.tabId && folderState.tabId === tabStore.activeTab,
       refetchInterval: isAllQueuesSyncing ? 2000 : false,
     };
