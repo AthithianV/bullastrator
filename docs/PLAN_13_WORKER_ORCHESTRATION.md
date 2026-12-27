@@ -1,17 +1,16 @@
-# Plan 8: From Queue Viewer to Worker Orchestrator & BullMQ Flows
+# Plan 13: From Queue Viewer to Worker Orchestrator
 
 > Status: **📅 planned** · Required for v1.0
 
 Seeing queued and failed jobs is only half of operating BullMQ in production.
 When a queue backs up at 2 AM, the next questions are always operational: *Are
 any workers actually connected? Which worker is holding an active job? Is the
-queue rate-limited? Can I recover stalled jobs, inspect a parent/child Flow
-tree, or cleanly drain a broken queue?*
+queue rate-limited? Can I recover stalled jobs or cleanly drain a broken queue?*
 
 Today `QueueDetails` only surfaces an `active_workers` count, and several
-lifecycle hooks in `BullmqDriver` remain commented placeholders. Plan 8 turns
-Bullastrator from a passive inspector into an active **worker and flow
-orchestrator**.
+lifecycle hooks in `BullmqDriver` remain commented placeholders. Plan 13 turns
+Bullastrator from a passive inspector into an active **worker orchestrator**
+(Flows and Scheduled Jobs are split into [Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md)).
 
 ---
 
@@ -24,9 +23,9 @@ the shared protocol layer.
 
 By implementing worker discovery (`CLIENT LIST` + BullMQ client naming/metadata)
 and lifecycle operations (`drain`, `obliterate`, `moveStalledJobsToWait`,
-rate-limit TTL checks, Job Schedulers, and Flow parent-child resolution)
-directly in Rust and embedded Lua scripts, Bullastrator keeps working out of
-the box with zero agents to install inside your worker containers.
+and rate-limit TTL checks) directly in Rust and embedded Lua scripts,
+Bullastrator keeps working out of the box with zero agents to install inside
+your worker containers.
 
 ### Being honest about the limits
 
@@ -38,10 +37,10 @@ Talking purely through Redis comes with two real constraints we shouldn't hide:
    behind certain proxies or customize client names, Bullastrator can surface
    fewer details, and it can manage Redis locks and stalled states rather than
    `SIGKILL`ing an OS process on a remote host.
-2. **Flows stay scoped to one Redis connection.** Parent/child dependency
-   scripts (`getDependencyCounts`, `moveToWaitingChildren`, `addParentJob`) only
-   work atomically inside one Redis keyspace, so Bullastrator's Flow tree view
-   naturally mirrors one `connection_id` at a time.
+2. **Flows & Job Schedulers live in [Plan 9](PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md).**
+   Keeping worker telemetry and lifecycle controls separate from Flows and
+   Scheduled Jobs lets both ship incrementally behind the same `EDITOR` /
+   queue-level permissions (`PLAN_7`).
 
 Because actions like `obliterate` and `drain` irreversibly wipe waiting jobs,
 they sit strictly behind `EDITOR` / queue-level permissions (`PLAN_7`) and
@@ -53,9 +52,7 @@ typed-confirmation `ConfirmActionDialog` prompts.
 
 - Parse live worker metadata into `WorkerInfo`, expose worker endpoints/IPC, and
   add a live Workers view inside `src/lib/features/queue/`.
-- Wire `drain`, `obliterate`, `move_stalled`, manual active/delayed moves,
-  rate-limit TTL inspection, and BullMQ Job Schedulers / Repeatables.
-- Resolve parent/child Flow dependency graphs and render interactive Flow trees
-  inside `JobView.svelte`.
+- Wire `drain`, `obliterate`, `move_stalled`, manual active/delayed moves, and
+  rate-limit TTL inspection.
 - Auto-select matching `BullmqDriver` implementations in `DriverRegistry` based
   on detected queue versions.

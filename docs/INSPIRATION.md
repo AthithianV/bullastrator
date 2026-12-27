@@ -51,12 +51,12 @@ to learn from it, and where we want to differ.
 - **Asynqmon** — <https://github.com/hibiken/asynqmon> (Go + React, MIT)
   Web UI and CLI for Go's Redis-backed Asynq queue. Strong reference for
   **worker & server inspection tables**, queue pause/archive controls, scheduler
-  views, and shipping a web dashboard as a single binary (`PLAN_6`, `PLAN_8`).
+  views, and shipping a web dashboard as a single binary (`PLAN_6`, `PLAN_13`).
 
 - **Flower** — <https://github.com/mher/flower> (Python, BSD)
   Real-time monitor for Celery clusters. Worth studying for **worker cluster
   visibility** (worker concurrency, active/reserved tasks, pool/rate-limit
-  controls, and per-worker drill-down) as we build `PLAN_8_WORKER_ORCHESTRATION.md`.
+  controls, and per-worker drill-down) as we build `PLAN_13_WORKER_ORCHESTRATION.md`.
 
 - **Sidekiq Web UI** — <https://github.com/sidekiq/sidekiq> (Ruby, LGPL)
   Gold standard for minimal, high-signal queue triage: Busy/Workers tab showing
@@ -65,7 +65,7 @@ to learn from it, and where we want to differ.
 
 - **Temporal UI** — <https://github.com/temporalio/ui> (SvelteKit + TypeScript, MIT)
   Built with SvelteKit—directly relevant to `src/`. Study how it renders
-  parent/child workflow dependency trees (`PLAN_8` Flows), event timelines
+  parent/child workflow dependency trees (`PLAN_9` Flows), event timelines
   (`JobTimeline.svelte`), and dense virtualized execution tables.
 
 ## Single-binary self-hosted architecture
@@ -91,7 +91,7 @@ to learn from it, and where we want to differ.
 ## What Bullastrator should take from all of this
 
 - **Bull-Board's** immediate clarity across every BullMQ job state
-- **Sidekiq / Asynqmon / Flower's** live worker visibility and safe queue/worker controls (`PLAN_8`)
+- **Sidekiq / Asynqmon / Flower's** live worker visibility and safe queue/worker controls (`PLAN_13`)
 - **Temporal UI's** SvelteKit ergonomics for parent/child Flow trees and job timelines
 - **Redis Insight's** native desktop + browser parity with encrypted connection profiles
 - **PocketBase's** single-binary + SQLite self-hosting simplicity (`PLAN_6`)

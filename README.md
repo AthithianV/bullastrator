@@ -161,10 +161,15 @@ Bullastrator is under active development. The [`docs/`](docs/PLAN_0_GENERAL.md) 
 | 4 | [Web & RBAC](docs/PLAN_4_WEB_AND_RBAC.md) | Simplifying RBAC to two roles and embedding the SPA in Axum | ✅ Done |
 | 5 | [Frontend UI](docs/PLAN_5_FRONTEND_UI.md) | One Svelte 5 bundle across Desktop & Web via runtime detection | ✅ Done |
 | 6 | [CLI & Deployment](docs/PLAN_6_CLI_AND_DEPLOYMENT.md) | Single-binary self-hosting (`bullastrator_cli`) and signed updates | 🔄 In progress |
-| 7 | [Granular Queue RBAC](docs/PLAN_7_GRANULAR_QUEUE_RBAC.md) | Bringing least-privilege permissions down to individual queues | 📅 Planned |
-| 8 | [Worker Orchestration](docs/PLAN_8_WORKER_ORCHESTRATION.md) | Live worker discovery, lifecycle controls, and BullMQ Flows | 📅 Planned |
-| 9 | [Testing & Release](docs/PLAN_9_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
-| 10 | [Search & Monitoring](docs/PLAN_10_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
+| 7 | [Granular Queue RBAC](docs/PLAN_7_GRANULAR_QUEUE_RBAC.md) | Bringing least-privilege permissions down to individual queues | ✅ Done |
+| 8 | [OIDC & Session Revocation](docs/PLAN_8_OIDC_AND_SESSION_REVOCATION.md) | Single-provider pre-provisioned OIDC alongside local login, plus session revocation | 📅 Planned |
+| 9 | [Flows & Scheduled Jobs](docs/PLAN_9_FLOWS_AND_SCHEDULED_JOBS.md) | BullMQ parent/child Flows and Job Schedulers / Repeatables | 📅 Planned |
+| 10 | [Alerts](docs/PLAN_10_ALERTS.md) | Queue health rules, failure spikes, and notification channels | 📅 Planned |
+| 11 | [MCP](docs/PLAN_11_MCP.md) | Read-first Model Context Protocol server for BullMQ queues | 📅 Planned |
+| 12 | [AI Panel](docs/PLAN_12_AI_PANEL.md) | In-app AI assistant panel for queue triage and safe actions | 📅 Planned |
+| 13 | [Worker Orchestration](docs/PLAN_13_WORKER_ORCHESTRATION.md) | Live worker discovery and queue lifecycle controls | 📅 Planned |
+| 14 | [Testing & Release](docs/PLAN_14_TESTING_AND_RELEASE.md) | Testing with real SQLite & Redis and strict Rust CI | 📅 Planned |
+| 15 | [Search & Monitoring](docs/PLAN_15_SEARCH_AND_MONITORING.md) | Post-v1.0 cross-queue search, metrics sampling, and audit logs | 👉 Todo |
 
 See also [Inspiration & Prior Art](docs/INSPIRATION.md).
 
