@@ -1,6 +1,6 @@
 # Plan 8: Benchmarking & Performance Baselines
 
-> Status: **📅 planned** · Cross-cutting performance verification (`scripts/`, `crates/`, `src/`)
+> Status: **📅 planned** · Cross-cutting performance verification (`crates/`, `src/`)
 
 Bullastrator ships two targets from one Rust + Svelte 5 codebase: a native
 desktop app (`Tauri`) and a single-binary self-hosted web server (`Axum` +
@@ -34,48 +34,22 @@ already exists in the repo and the gaps we still need to automate before v1.0.
 
 ---
 
-## What Already Exists
-
-- **Runtime footprint harness:** [`scripts/bench-runtime.py`](../scripts/bench-runtime.py)
-  (Linux `/proc`, zero external Python dependencies). Measures:
-  - **Binary & bundle sizes:** raw binary, stripped copy, `.tar.gz`, and
-    discovered `.deb` / `.rpm` / `.AppImage` bundles.
-  - **Startup time:** fresh DB + encryption key creation (first boot) and warm
-    boots (median/min/max) until `GET /health` returns `200`.
-  - **Process-tree RAM & CPU:** RSS avg/peak, `VmHWM` peak, PSS,
-    `Private_Dirty`, thread count, and CPU avg/peak across idle and active
-    windows (walks child processes, including Tauri WebView helpers).
-  - **Basic HTTP load:** RPS and p50/p95/p99 latency against `GET /health`.
-- **BullMQ seed/worker script:** `bullastrator_test/index.ts` for spinning up
-  named/unnamed BullMQ workers and seeding sample queues against a local Redis
-  instance.
-
-### Quick Start
-
-```bash
-# Self-hosted binary: sizes, startup, idle & /health load RAM/CPU, RPS, latency
-python3 scripts/bench-runtime.py
-
-# Save a baseline JSON to compare before/after changes
-python3 scripts/bench-runtime.py \
-  --runs 7 \
-  --idle-seconds 15 \
-  --active-seconds 15 \
-  --concurrency 10 \
-  --json /tmp/bull-baseline.json
-
-# Desktop app (samples the full process tree, including WebView processes)
-python3 scripts/bench-runtime.py --target desktop --pid $(pgrep -f bullastrator-desktop | head -n1)
-```
-
----
-
 ## Benchmark Suite
 
 ### 1. Runtime Footprint (Size, Startup, RAM, CPU)
-Covered today by `scripts/bench-runtime.py` for both self-hosted and desktop
-targets. Tracks binary/bundle bloat, cold vs. warm boot latency, idle footprint
-(no Redis connected), and CPU/RAM under active load.
+Covered today by `bullastrator-bench` ([`crates/bullastrator_bench`](../crates/bullastrator_bench))
+for both self-hosted and desktop targets across Linux, macOS, and Windows.
+Tracks binary/bundle bloat, cold vs. warm boot latency, idle footprint (no
+Redis connected), CPU/RAM under active load, and async `tokio`/`hyper` HTTP
+throughput with JSON export:
+
+```bash
+# Self-hosted (sizes, startup, RAM/CPU, HTTP load)
+cd crates && cargo run --release -p bullastrator-bench -- --json /tmp/bull-baseline.json
+
+# Desktop process tree (Linux/macOS/Windows)
+cd crates && cargo run --release -p bullastrator-bench -- --target desktop --pid <pid>
+```
 
 ### 2. Authenticated & Redis-Backed HTTP API (`bullastrator_web`)
 Using `oha`, `wrk`, `hey`, or `k6` against a running `bullastrator` server
@@ -147,7 +121,7 @@ Verify memory and handles plateau cleanly instead of climbing monotonically.
 
 ### 7. Desktop vs. Self-Hosted Comparison
 - Compare total process-tree RAM/CPU between the native Axum binary and the
-  Tauri + WebKitGTK desktop shell using `scripts/bench-runtime.py`.
+  Tauri + WebKitGTK desktop shell using `cargo run --release -p bullastrator-bench`.
 - Compare Tauri IPC (`invoke`) latency against localhost HTTP fetch for the same
   `queue_details` and `list_jobs` operations.
 
@@ -155,7 +129,7 @@ Verify memory and handles plateau cleanly instead of climbing monotonically.
 
 ## What Remains to Build
 
-- Extend `scripts/bench-runtime.py` (or add a companion Redis benchmark script)
+- Extend `crates/bullastrator_bench` (or add a companion Redis benchmark mode)
   to exercise authenticated, Redis-backed HTTP endpoints (`sync_queues`,
   `list_jobs`, `job_counts`, `queue_workers`, bulk actions) and record
   Redis-side `INFO commandstats` deltas.
