@@ -145,25 +145,16 @@ impl QueueService {
                 .arg("MATCH")
                 .arg(&pattern)
                 .arg("COUNT")
-                .arg(5000)
+                .arg(500)
                 .query_async(&mut *connection)
                 .await?;
-            let mut batch_names = Vec::new();
             for key in keys {
                 if let Some(name) = key
                     .strip_prefix(&key_prefix)
                     .and_then(|v| v.strip_suffix(":meta"))
                 {
-                    if names.insert(name.to_string()) {
-                        batch_names.push(name.to_string());
-                    }
+                    names.insert(name.to_string());
                 }
-            }
-            if !batch_names.is_empty() {
-                batch_names.sort();
-                self.repository
-                    .sync_all_queues(&self.redis.connection_id, &batch_names, false)
-                    .await?;
             }
             cursor = next;
             if cursor == 0 {
@@ -341,7 +332,13 @@ impl QueueService {
 
         let clamped_range = range_minutes.clamp(1, 10_080);
         let end = (clamped_range - 1) as i64;
-        let conn = self.redis.direct_connection().await?;
+        let conn_guard = self
+            .redis
+            .pool
+            .get()
+            .await
+            .context("Failed to get Redis connection from pool")?;
+        let conn: redis::aio::MultiplexedConnection = (*conn_guard).clone();
 
         let (script_content, key_gen) = BullmqV5Driver.get_metrics();
         let metrics_script = redis::Script::new(script_content);
