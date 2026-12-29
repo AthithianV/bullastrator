@@ -7,16 +7,59 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, bail};
-use http_body_util::{BodyExt, Empty};
+use anyhow::{Context, Result, bail};
+use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, StatusCode, body::Bytes, client::conn::http1};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
-use crate::types::HttpLoadResult;
+use crate::models::HttpLoadResult;
+
+#[derive(Debug, Clone)]
+pub struct HttpSpec {
+    pub method: Method,
+    pub path: String,
+    pub cookie: Option<String>,
+    pub body: Option<Bytes>,
+}
+
+impl HttpSpec {
+    pub fn get(path: impl Into<String>) -> Self {
+        Self {
+            method: Method::GET,
+            path: path.into(),
+            cookie: None,
+            body: None,
+        }
+    }
+
+    pub fn get_auth(path: impl Into<String>, cookie: impl Into<String>) -> Self {
+        Self {
+            method: Method::GET,
+            path: path.into(),
+            cookie: Some(cookie.into()),
+            body: None,
+        }
+    }
+
+    pub fn post_json(
+        path: impl Into<String>,
+        cookie: Option<String>,
+        json: &serde_json::Value,
+    ) -> Result<Self> {
+        let bytes = serde_json::to_vec(json).context("Failed to serialize JSON request body")?;
+        Ok(Self {
+            method: Method::POST,
+            path: path.into(),
+            cookie,
+            body: Some(Bytes::from(bytes)),
+        })
+    }
+}
 
 pub async fn wait_for_health(port: u16, timeout: Duration) -> Result<f64> {
-    let addr: SocketAddr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let host = format!("127.0.0.1:{port}");
     let start = Instant::now();
     let deadline = start + timeout;
 
@@ -30,9 +73,9 @@ pub async fn wait_for_health(port: u16, timeout: Duration) -> Result<f64> {
                 let req = Request::builder()
                     .method(Method::GET)
                     .uri("/health")
-                    .header("host", format!("127.0.0.1:{port}"))
+                    .header("host", &host)
                     .header("connection", "close")
-                    .body(Empty::<Bytes>::new());
+                    .body(Full::new(Bytes::new()));
 
                 if let Ok(req) = req {
                     if let Ok(Ok(resp)) =
@@ -62,9 +105,51 @@ pub async fn wait_for_health(port: u16, timeout: Duration) -> Result<f64> {
     )
 }
 
+pub async fn send_once(port: u16, spec: &HttpSpec) -> Result<(StatusCode, Vec<u8>)> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let host = format!("127.0.0.1:{port}");
+    let stream = TcpStream::connect(addr)
+        .await
+        .with_context(|| format!("Failed to connect to {addr}"))?;
+    let _ = stream.set_nodelay(true);
+    let io = TokioIo::new(stream);
+    let (mut sender, conn) = http1::handshake(io)
+        .await
+        .context("HTTP handshake failed")?;
+    let handle = tokio::spawn(async move {
+        let _ = conn.await;
+    });
+
+    let req = build_request(&host, spec, false)?;
+    let resp = sender
+        .send_request(req)
+        .await
+        .with_context(|| format!("{} {} failed", spec.method, spec.path))?;
+    let status = resp.status();
+    let body = resp
+        .into_body()
+        .collect()
+        .await
+        .context("Failed to read response body")?
+        .to_bytes()
+        .to_vec();
+    handle.abort();
+    Ok((status, body))
+}
+
 pub async fn run_http_load(
     port: u16,
     path: String,
+    duration: Duration,
+    concurrency: usize,
+    stop: Arc<AtomicBool>,
+) -> HttpLoadResult {
+    run_http_scenario(port, HttpSpec::get(path), duration, concurrency, stop).await
+}
+
+pub async fn run_http_scenario(
+    port: u16,
+    spec: HttpSpec,
     duration: Duration,
     concurrency: usize,
     stop: Arc<AtomicBool>,
@@ -73,14 +158,15 @@ pub async fn run_http_load(
     let host_header = format!("127.0.0.1:{port}");
     let deadline = Instant::now() + duration;
     let started = Instant::now();
+    let spec_arc = Arc::new(spec);
 
     let mut handles = Vec::with_capacity(concurrency);
     for _ in 0..concurrency {
-        let path = path.clone();
+        let spec = Arc::clone(&spec_arc);
         let host = host_header.clone();
         let stop = Arc::clone(&stop);
         handles.push(tokio::spawn(async move {
-            worker_loop(addr, &host, &path, deadline, &stop).await
+            worker_loop(addr, &host, &spec, deadline, &stop).await
         }));
     }
 
@@ -108,7 +194,7 @@ pub async fn run_http_load(
     };
 
     HttpLoadResult {
-        path,
+        path: spec_arc.path.clone(),
         concurrency,
         duration_s: round2(elapsed),
         requests_ok: ok,
@@ -127,16 +213,13 @@ pub async fn run_http_load(
 async fn worker_loop(
     addr: SocketAddr,
     host: &str,
-    path: &str,
+    spec: &HttpSpec,
     deadline: Instant,
     stop: &AtomicBool,
 ) -> (Vec<u64>, u64) {
     let mut latencies_ns = Vec::new();
     let mut errors: u64 = 0;
-    let mut sender: Option<(
-        http1::SendRequest<Empty<Bytes>>,
-        tokio::task::JoinHandle<()>,
-    )> = None;
+    let mut sender: Option<(http1::SendRequest<Full<Bytes>>, tokio::task::JoinHandle<()>)> = None;
 
     while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
         if sender.is_none() {
@@ -159,13 +242,7 @@ async fn worker_loop(
             continue;
         }
 
-        let req = match Request::builder()
-            .method(Method::GET)
-            .uri(path)
-            .header("host", host)
-            .header("connection", "keep-alive")
-            .body(Empty::<Bytes>::new())
-        {
+        let req = match build_request(host, spec, true) {
             Ok(req) => req,
             Err(_) => {
                 conn_handle.abort();
@@ -176,13 +253,13 @@ async fn worker_loop(
 
         let mut tx = tx;
         let t0 = Instant::now();
-        let res = tokio::time::timeout(Duration::from_secs(2), tx.send_request(req)).await;
+        let res = tokio::time::timeout(Duration::from_secs(5), tx.send_request(req)).await;
         match res {
             Ok(Ok(resp)) => {
                 let status = resp.status();
                 let body_ok = resp.into_body().collect().await.is_ok();
                 let dt_ns = t0.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
-                if status == StatusCode::OK && body_ok {
+                if status.is_success() && body_ok {
                     latencies_ns.push(dt_ns);
                     sender = Some((tx, conn_handle));
                 } else {
@@ -204,12 +281,36 @@ async fn worker_loop(
     (latencies_ns, errors)
 }
 
+fn build_request(host: &str, spec: &HttpSpec, keep_alive: bool) -> Result<Request<Full<Bytes>>> {
+    let mut builder = Request::builder()
+        .method(spec.method.clone())
+        .uri(&spec.path)
+        .header("host", host)
+        .header(
+            "connection",
+            if keep_alive { "keep-alive" } else { "close" },
+        );
+
+    if let Some(cookie) = &spec.cookie {
+        builder = builder.header("cookie", cookie);
+    }
+
+    let body = match &spec.body {
+        Some(bytes) => {
+            builder = builder.header("content-type", "application/json");
+            Full::new(bytes.clone())
+        }
+        None => Full::new(Bytes::new()),
+    };
+
+    builder
+        .body(body)
+        .with_context(|| format!("Failed to build HTTP request for {}", spec.path))
+}
+
 async fn connect_http1(
     addr: SocketAddr,
-) -> Result<(
-    http1::SendRequest<Empty<Bytes>>,
-    tokio::task::JoinHandle<()>,
-)> {
+) -> Result<(http1::SendRequest<Full<Bytes>>, tokio::task::JoinHandle<()>)> {
     let stream = TcpStream::connect(addr).await?;
     let _ = stream.set_nodelay(true);
     let io = TokioIo::new(stream);

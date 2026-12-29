@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-use crate::types::WindowSummary;
+use crate::models::WindowSummary;
 
 const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
 

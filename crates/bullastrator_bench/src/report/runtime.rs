@@ -1,8 +1,7 @@
-use std::{fs, path::Path};
+use std::path::Path;
 
-use anyhow::{Context, Result};
-
-use crate::types::BenchReport;
+use super::{fmt_bytes_mb, fmt_opt};
+use crate::models::BenchReport;
 
 pub fn print_markdown(report: &BenchReport) {
     let mut header = format!("_Platform: `{}/{}`", report.os, report.arch);
@@ -41,7 +40,7 @@ pub fn print_markdown(report: &BenchReport) {
                 "| `{}` ({}) | {} |",
                 b.name,
                 b.kind,
-                fmt_bytes_mb(Some(b.size_bytes))
+                fmt_bytes_mb(Some(b.size_bytes)),
             );
         }
     }
@@ -52,7 +51,7 @@ pub fn print_markdown(report: &BenchReport) {
         println!("| --- | ---: |");
         println!(
             "| Fresh DB + key (first boot) | {:.1} ms |",
-            startup.fresh_db_ms
+            startup.fresh_db_ms,
         );
         if let (Some(med), Some(min), Some(max)) = (
             startup.warm_median_ms,
@@ -107,33 +106,5 @@ pub fn print_markdown(report: &BenchReport) {
                 "_Note: Async `tokio`/`hyper` HTTP load generator runs inside `bullastrator-bench`, separate from the measured server process tree._",
             );
         }
-    }
-}
-
-pub fn write_json(report: &BenchReport, out_path: &Path) -> Result<()> {
-    if let Some(parent) = out_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
-        }
-    }
-    let json = serde_json::to_string_pretty(report).context("Failed to serialize report")?;
-    fs::write(out_path, format!("{json}\n"))
-        .with_context(|| format!("Failed to write {}", out_path.display()))?;
-    println!("\nSaved JSON report to {}", out_path.display());
-    Ok(())
-}
-
-fn fmt_bytes_mb(bytes: Option<u64>) -> String {
-    match bytes {
-        Some(b) => format!("{:.2} MB", b as f64 / (1024.0 * 1024.0)),
-        None => "n/a".to_string(),
-    }
-}
-
-fn fmt_opt(val: Option<f64>, decimals: usize, suffix: &str) -> String {
-    match val {
-        Some(v) => format!("{v:.decimals$}{suffix}"),
-        None => "n/a".to_string(),
     }
 }

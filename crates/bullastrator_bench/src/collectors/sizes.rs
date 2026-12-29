@@ -9,7 +9,7 @@ use flate2::{Compression, GzBuilder};
 use tar::Builder;
 use tempfile::TempDir;
 
-use crate::types::{BundleSize, SizeMetrics};
+use crate::models::{BundleSize, SizeMetrics};
 
 pub fn measure_binary_size(binary: &Path, label: &str) -> Result<SizeMetrics> {
     let raw_bytes = fs::metadata(binary)
