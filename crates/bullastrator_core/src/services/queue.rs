@@ -235,6 +235,98 @@ impl QueueService {
         Ok(arg.to_string())
     }
 
+    #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id, queue = %queue_name, force), err)]
+    pub async fn obliterate_queue_service(
+        &self,
+        queue_name: &str,
+        force: bool,
+        user_id: &str,
+    ) -> Result<()> {
+        use crate::scripts::script_path::v5::OBLITERATE_QUEUE_SCRIPT;
+
+        self.authorize_queue(queue_name, user_id, ConnectionRole::EDITOR)
+            .await?;
+        tracing::info!(force, "obliterating queue");
+
+        let mut redis_conn = self
+            .redis
+            .pool
+            .get()
+            .await
+            .context("Failed to get Redis connection")?;
+
+        let base_key = format!("{}:{}:", self.redis.prefix, queue_name);
+        let meta_key = format!("{base_key}meta");
+        let active_key = format!("{base_key}active");
+
+        if !force {
+            let active_count: i64 = redis::cmd("LLEN")
+                .arg(&active_key)
+                .query_async(&mut *redis_conn)
+                .await
+                .context("Failed to check active job count")?;
+            if active_count > 0 {
+                anyhow::bail!(
+                    "Queue '{queue_name}' has {active_count} active job(s). Enable force obliterate to remove it."
+                );
+            }
+        }
+
+        // BullMQ's obliterate-2.lua requires the queue to be paused first.
+        let is_paused: bool = redis::cmd("HEXISTS")
+            .arg(&meta_key)
+            .arg("paused")
+            .query_async(&mut *redis_conn)
+            .await
+            .unwrap_or(false);
+        if !is_paused {
+            let (pause_script_src, pause_key_gen) = BullmqV5Driver.pause();
+            let pause_keys = pause_key_gen(&self.redis.prefix, queue_name, true);
+            let pause_script = redis::Script::new(pause_script_src);
+            let _: Option<i32> = pause_script
+                .key(pause_keys)
+                .arg("paused")
+                .invoke_async(&mut *redis_conn)
+                .await
+                .context("Failed to pause queue before obliterating")?;
+        }
+
+        let obliterate_script = redis::Script::new(OBLITERATE_QUEUE_SCRIPT);
+        let force_arg = if force { "1" } else { "" };
+        let batch_count = 1000_i64;
+
+        loop {
+            let code: i64 = obliterate_script
+                .key(&meta_key)
+                .key(&base_key)
+                .arg(batch_count)
+                .arg(force_arg)
+                .invoke_async(&mut *redis_conn)
+                .await
+                .context("Failed to execute obliterate script")?;
+
+            match code {
+                0 => break,
+                1 => continue,
+                -1 => anyhow::bail!("Queue '{queue_name}' must be paused before obliterating"),
+                -2 => anyhow::bail!(
+                    "Queue '{queue_name}' has active jobs. Enable force obliterate to remove it."
+                ),
+                other => anyhow::bail!("Failed to obliterate queue '{queue_name}' (code {other})"),
+            }
+        }
+
+        if let Some(queue) = self
+            .repository
+            .get_by_name(&self.redis.connection_id, queue_name)
+            .await?
+        {
+            let _ = self.repository.delete(&queue.id).await?;
+        }
+
+        Ok(())
+    }
+
     #[tracing::instrument(skip(self), fields(connection_id = %self.redis.connection_id, queue = %queue_name), err)]
     pub async fn get_queue_details_service(
         &self,
