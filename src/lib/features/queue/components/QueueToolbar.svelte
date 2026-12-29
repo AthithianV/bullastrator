@@ -1,5 +1,6 @@
 <script lang="ts">
     import JobExportData from "$lib/features/job/components/JobExportData.svelte";
+    import ObliterateQueueDialog from "./ObliterateQueueDialog.svelte";
     import QueueMetricsDialog from "./QueueMetricsDialog.svelte";
     import QueueWorkersDialog from "./QueueWorkersDialog.svelte";
     import {
@@ -384,6 +385,7 @@
                             </kbd>
                         </TooltipContent>
                     </Tooltip>
+                    <ObliterateQueueDialog />
                 {/if}
             </ButtonGroup.Root>
         </div>
