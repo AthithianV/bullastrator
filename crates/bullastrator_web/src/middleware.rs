@@ -75,23 +75,12 @@ pub async fn auth_middleware(
         .map(|cookie| cookie.value().to_owned())
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let user_id = state
+    let (user_id, role) = state
         .users
-        .get_user_id(&session_token)
+        .get_session_user(&session_token)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-
-    let is_global_admin = state
-        .users
-        .is_global_admin(&user_id)
-        .await
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let role = if is_global_admin {
-        "GLOBAL_ADMIN".to_string()
-    } else {
-        "USER".to_string()
-    };
 
     request
         .extensions_mut()

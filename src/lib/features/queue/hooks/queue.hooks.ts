@@ -13,7 +13,7 @@ import type {
 } from "../interface/queue.types";
 import { confirmAction } from "$lib/shared/helpers/confirmAction";
 import { tabStore } from "tabs/store/tabStore.svelte";
-import { useCreateTab } from "tabs/hooks/tab.hooks";
+import { useCreateTab, useDeleteTab } from "tabs/hooks/tab.hooks";
 import { FOLDER_QUERY_KEY } from "folder/hooks/folder.hooks.svelte";
 
 // Define the unique key for the connections list
@@ -110,6 +110,54 @@ export const usePauseQueue = () => {
     },
     onSuccess: () => {
       refetchJobs();
+    },
+    retry: false,
+  }));
+};
+
+/**
+ * 🎣 Hook to permanently obliterate a queue and all of its jobs/metadata.
+ * Calls the Rust command `obliterate_queue`.
+ */
+export const useObliterateQueue = () => {
+  const queueState = useQueueState();
+  const queryClient = useQueryClient();
+  const { mutateAsync: closeTab } = useDeleteTab();
+
+  return createMutation(() => ({
+    mutationFn: async (force: boolean) =>
+      invokeWrapper<string>(
+        "obliterate_queue",
+        {
+          connectionId: queueState.connectionId,
+          queueName: queueState.queueName,
+          force,
+        },
+        {
+          errorMessage: "Failed to obliterate queue",
+          successMessage: `Queue "${queueState.queueName}" obliterated`,
+          shouldToast: true,
+        },
+      ),
+    onSuccess: async () => {
+      const connectionId = queueState.connectionId;
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: [...QUEUE_QUERY_KEY, "ACTIVE_WORKSPACE"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["connections"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: [...FOLDER_QUERY_KEY, "list", connectionId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: [...FOLDER_QUERY_KEY, "queues", connectionId],
+        }),
+      ]);
+      if (queueState.tabId) {
+        await closeTab(queueState.tabId);
+      }
     },
     retry: false,
   }));

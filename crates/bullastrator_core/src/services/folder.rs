@@ -270,6 +270,10 @@ impl FolderService {
         })
     }
 
+    pub async fn get_queue_name(&self, queue_id: &str) -> Result<Option<String>> {
+        self.repository.get_queue_name(queue_id).await
+    }
+
     pub async fn toggle_queue(
         &self,
         folder_id: &str,

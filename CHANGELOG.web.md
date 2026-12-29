@@ -1,5 +1,51 @@
 CHANGELOG.web.md
 
+### [0.3.0] - 29-12-2026
+
+#### Added
+- **Admin User Provisioning & Password Setup Links**:
+  - Added migration `m2026_12_26_01_add_password_setup_tokens.sql` and single-use password setup token flows (`POST /users`, `POST /users/{user_id}/setup-token`, `POST /auth/set-password`, `GET /auth/register` status).
+  - Closed self-registration automatically after the first account (`GLOBAL_ADMIN`) is created, and added the `/set-password` UI (`SetPasswordPage.svelte`).
+- **Queue Obliteration**:
+  - Added `POST /queues/{connection_id}/{queue_name}/obliterate` (`EDITOR`-gated, active-job check when `force = false`, auto-pause, batched `obliterate-2.lua` loop, and SQLite cleanup) with `queue.obliterate` audit logging.
+  - Added the **Obliterate Queue** button and `ObliterateQueueDialog` beside Pause/Resume in `QueueToolbar` requiring exact queue-name confirmation with an optional **Force obliterate** checkbox.
+- **Job Search Filters & Limits**:
+  - Added **Not Equal** (`negate`) operator support, **Timestamp** filtering (`gte`/`lte`), and bounded search limits (`MAX_SEARCH_BATCH_SIZE = 500`, `MAX_SEARCH_MATCH_LIMIT = 250`) across `searchJobInQueue.lua`, `JobService`, and the job search UI.
+- **Folder View Pagination**:
+  - Added paginated Folder View endpoints, services, hooks, and UI controls.
+- **Benchmark Suite**:
+  - Added the cross-platform `bullastrator-bench` workspace crate (`runtime`, `api`, and `bundle` modes using `sysinfo`, Linux `/proc`, async `tokio`/`hyper`, and ephemeral Redis `INFO commandstats`/`SLOWLOG`), replacing `scripts/bench-runtime.py`.
+- **Audit Logging Coverage**:
+  - Recorded `user.logout`, `role.create`, `role.update`, `role.delete`, `workspace.member_add`, `workspace.member_update`, `workspace.member_remove`, `queue.obliterate`, and `audit_log.clear` events in `audit_logs`.
+- **Tests**:
+  - Added integration test suites covering RBAC API paths, user provisioning, secure session cookies, security guards, folder pagination, and search filters/limits.
+
+#### Changed
+- **Redis & Lua Script Performance**:
+  - Added per-connection Lua script SHA caching (`RedisConnection::ensure_script_loaded` and `JobService::query_script_pipe`) with automatic `NOSCRIPT` reload/retry across pipelined job actions, and removed redundant `script.load_async` calls on `invoke_async` paths.
+  - Switched `RedisConnection::client_list()` and `QueueService::get_queue_metrics_service()` from `direct_connection()` to `self.redis.pool`, eliminating per-request TCP handshakes and `CLIENT SETINFO` commands.
+  - Reduced `QueueService::sync_queues` `SCAN COUNT` from `5000` to `500` and deferred SQLite upserts until the scan finishes.
+- **SQLite Concurrency & Auth Lookup**:
+  - Enabled `WAL` journal mode, `synchronous = NORMAL`, and a `5s` `busy_timeout` in `initialize_database_at`.
+  - Combined `get_user_id` and `is_global_admin` into a single live `JOIN` query (`get_session_user`) inside `auth_middleware`, halving DB round-trips on every protected route.
+- **Asset Optimization**:
+  - Resized and compressed `static/favicon.png` (`64×64`) and `static/logo.png` (`256×256`), shrinking the gzipped frontend bundle from `3.02 MB` to `2.18 MB`.
+- **Audit Log Events**:
+  - Split `folder.toggle_queue` into `folder.add_queue` and `folder.remove_queue`, populating `queue_name`, description, and metadata.
+- **Job List & Audit Log UI**:
+  - Updated `getJobInQueue.lua` to support `attemptsMade`, improved job list row hover highlighting, and adjusted audit log table text sizing.
+- **Docs & Tooling**:
+  - Added `PLAN_8_BENCHMARKING.md`, added plans for OIDC, Flows, Alerts, MCP, and AI Panel (re-numbering later plans `9–16`), added the `bullastrator-release` skill, and removed `Todo.md`.
+
+#### Fixed
+- **Tab Focus on Close**:
+  - Moved `moveToNextTabOnClose` (and `set_active_tab` persistence) into `useDeleteTab` so programmatic tab closes (such as after obliterating a queue) move focus cleanly to the next tab.
+- **Authorization & Cookie Hardening**:
+  - Returned typed `WorkspacePermissionError::Denied` errors (`403 Forbidden`) for cross-workspace connection and folder/queue permission refusals instead of generic errors.
+  - Ensured `session` cookies are always marked `HttpOnly`, `SameSite=Lax`, and `Secure` across register, login, logout, and password setup.
+
+### [0.2.8] - 24-12-2026
+
 ### [0.2.8] - 24-12-2026
 
 #### Fixed

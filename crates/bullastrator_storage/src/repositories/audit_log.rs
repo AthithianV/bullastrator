@@ -177,7 +177,11 @@ impl AuditLogRepository {
                     .execute(&self.pool)
                     .await
             }
-            None => sqlx::query("DELETE FROM audit_logs").execute(&self.pool).await,
+            None => {
+                sqlx::query("DELETE FROM audit_logs")
+                    .execute(&self.pool)
+                    .await
+            }
         }
         .context("Failed to clear audit logs")?;
 

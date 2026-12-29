@@ -98,12 +98,7 @@ pub async fn update_connection(
 #[command]
 pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result<String, String> {
     let user_id = user_id(&state).await?;
-    let existing = state
-        .connections
-        .get(&id, &user_id)
-        .await
-        .ok()
-        .flatten();
+    let existing = state.connections.get(&id, &user_id).await.ok().flatten();
     state
         .connections
         .delete(&id, &user_id)

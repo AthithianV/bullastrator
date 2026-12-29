@@ -87,6 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("PAUSE_QUEUE_SCRIPT", "pause-7.lua", "v5"),
         ("CLEAN_QUEUE_SCRIPT", "cleanJobsInSet-3.lua", "v5"),
         ("GET_METRICS_SCRIPT", "getMetrics-2.lua", "v5"),
+        ("OBLITERATE_QUEUE_SCRIPT", "obliterate-2.lua", "v5"),
     ];
 
     let mut generated_code = String::new();

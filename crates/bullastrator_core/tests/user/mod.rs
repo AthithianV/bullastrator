@@ -341,9 +341,18 @@ async fn migration_preserves_existing_connection_grants_with_all_scopes() {
     run_migrations(&pool).await.unwrap();
 
     // Simulate pre-migration table without folder_scope / queue_scope columns.
-    sqlx::query("DROP TABLE user_folder_roles").execute(&pool).await.unwrap();
-    sqlx::query("DROP TABLE user_queue_roles").execute(&pool).await.unwrap();
-    sqlx::query("DROP TABLE user_connection_roles").execute(&pool).await.unwrap();
+    sqlx::query("DROP TABLE user_folder_roles")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP TABLE user_queue_roles")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP TABLE user_connection_roles")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query(
         r#"
         CREATE TABLE user_connection_roles (

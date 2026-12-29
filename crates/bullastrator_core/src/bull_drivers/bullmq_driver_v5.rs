@@ -171,7 +171,7 @@ impl BullmqDriver for BullmqV5Driver {
     ) -> (
         &'static str,
         Box<dyn Fn(&str, &str, &str) -> Vec<String> + Send + Sync>,
-        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>,       // Args generator
+        Box<dyn Fn(&str) -> Vec<String> + Send + Sync>, // Args generator
     ) {
         (
             REPROCESS_JOB_SCRIPT,

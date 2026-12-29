@@ -349,12 +349,11 @@ impl WorkspaceRepository {
     pub async fn delete(&self, id: &str) -> Result<u64> {
         let mut tx = self.pool.begin().await?;
 
-        let affected_users: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, role FROM users WHERE active_workspace_id = ?",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
+        let affected_users: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, role FROM users WHERE active_workspace_id = ?")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
 
         let result = sqlx::query("DELETE FROM workspaces WHERE id = ?")
             .bind(id)

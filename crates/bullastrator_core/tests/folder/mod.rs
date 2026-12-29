@@ -1,6 +1,4 @@
-use bullastrator_core::services::folder::{
-    MAX_FOLDER_QUEUE_PAGE_SIZE, filter_and_paginate_queues,
-};
+use bullastrator_core::services::folder::{MAX_FOLDER_QUEUE_PAGE_SIZE, filter_and_paginate_queues};
 use bullastrator_storage::models::Queue;
 
 fn queue(name: &str) -> Queue {

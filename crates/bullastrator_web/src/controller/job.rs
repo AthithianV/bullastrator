@@ -178,9 +178,7 @@ pub(crate) async fn job_counts(
     if allowed_names.is_empty() {
         return Ok(Json(vec![]));
     }
-    Ok(Json(
-        s.get_job_count_in_queue_service(allowed_names).await?,
-    ))
+    Ok(Json(s.get_job_count_in_queue_service(allowed_names).await?))
 }
 
 pub(crate) async fn update_job(
@@ -285,7 +283,9 @@ pub(crate) async fn promote_jobs(
         ConnectionRole::EDITOR,
     )
     .await?;
-    let results = s.promote_jobs_service(queue.clone(), r.job_ids.clone()).await?;
+    let results = s
+        .promote_jobs_service(queue.clone(), r.job_ids.clone())
+        .await?;
     let promoted = results.iter().filter(|res| res.as_str() == "0").count();
     state
         .audit_logs

@@ -128,6 +128,10 @@ impl UserService {
         self.repository.get_user_id(&hash_token(token)).await
     }
 
+    pub async fn get_session_user(&self, token: &str) -> Result<Option<(String, String)>> {
+        self.repository.get_session_user(&hash_token(token)).await
+    }
+
     pub async fn list_all_users(&self) -> Result<Vec<User>> {
         self.repository.list_all().await
     }

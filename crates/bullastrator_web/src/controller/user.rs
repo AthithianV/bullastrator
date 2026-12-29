@@ -78,7 +78,33 @@ pub(crate) async fn logout(
         .get("session")
         .map(|cookie| cookie.value().to_owned())
         .unwrap_or_default();
+    let user_id = if token.is_empty() {
+        None
+    } else {
+        state.users.get_user_id(&token).await.ok().flatten()
+    };
     let revoked = state.users.logout(&token).await?;
+    if revoked {
+        if let Some(user_id) = user_id {
+            state
+                .audit_logs
+                .record(AuditEvent {
+                    user_id: &user_id,
+                    user_email: None,
+                    workspace_id: None,
+                    connection_id: None,
+                    connection_name: None,
+                    queue_name: None,
+                    action: "user.logout",
+                    resource_type: "user",
+                    resource_id: Some(&user_id),
+                    summary: "Signed out".to_string(),
+                    metadata: None,
+                    source: "web",
+                })
+                .await;
+        }
+    }
     let removal = Cookie::build(("session", ""))
         .path("/")
         .http_only(true)
@@ -290,9 +316,39 @@ pub(crate) async fn list_roles(
 
 pub(crate) async fn create_role(
     State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::extract::Extension<AuthenticatedUser>,
     Json(request): Json<bullastrator_storage::models::CreateUserRole>,
 ) -> ApiResult<Json<bullastrator_storage::models::UserRole>> {
-    Ok(Json(state.roles.create(request).await?))
+    let created = state.roles.create(request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: created.workspace_id.as_deref(),
+            connection_id: created.connection_id.as_deref(),
+            connection_name: created.connection_name.as_deref(),
+            queue_name: (created.entity_type == "QUEUE").then_some(created.entity_name.as_str()),
+            action: "role.create",
+            resource_type: "role",
+            resource_id: Some(&created.id),
+            summary: format!(
+                "Granted {} on {} {}",
+                created.role, created.entity_type, created.entity_name
+            ),
+            metadata: Some(serde_json::json!({
+                "targetUserId": created.user_id,
+                "entityType": created.entity_type,
+                "entityId": created.entity_id,
+                "entityName": created.entity_name,
+                "role": created.role,
+                "folderScope": created.folder_scope,
+                "queueScope": created.queue_scope,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(created))
 }
 
 pub(crate) async fn get_role(
@@ -304,17 +360,98 @@ pub(crate) async fn get_role(
 
 pub(crate) async fn update_role(
     State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::extract::Extension<AuthenticatedUser>,
     Path(role_id): Path<String>,
     Json(request): Json<bullastrator_storage::models::UpdateUserRole>,
 ) -> ApiResult<Json<bullastrator_storage::models::UserRole>> {
-    Ok(Json(state.roles.update(&role_id, request).await?))
+    let updated = state.roles.update(&role_id, request).await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: updated.workspace_id.as_deref(),
+            connection_id: updated.connection_id.as_deref(),
+            connection_name: updated.connection_name.as_deref(),
+            queue_name: (updated.entity_type == "QUEUE").then_some(updated.entity_name.as_str()),
+            action: "role.update",
+            resource_type: "role",
+            resource_id: Some(&updated.id),
+            summary: format!(
+                "Updated role on {} {} to {}",
+                updated.entity_type, updated.entity_name, updated.role
+            ),
+            metadata: Some(serde_json::json!({
+                "targetUserId": updated.user_id,
+                "entityType": updated.entity_type,
+                "entityId": updated.entity_id,
+                "entityName": updated.entity_name,
+                "role": updated.role,
+                "folderScope": updated.folder_scope,
+                "queueScope": updated.queue_scope,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(updated))
 }
 
 pub(crate) async fn delete_role(
     State(state): State<AppState>,
+    axum::extract::Extension(actor): axum::extract::Extension<AuthenticatedUser>,
     Path(role_id): Path<String>,
 ) -> ApiResult<Json<u64>> {
-    Ok(Json(state.roles.delete(&role_id).await?))
+    let existing = state.roles.get(&role_id).await.ok();
+    let deleted = state.roles.delete(&role_id).await?;
+    if deleted > 0 {
+        let (workspace_id, connection_id, connection_name, queue_name, summary, metadata) =
+            if let Some(role) = existing.as_ref() {
+                (
+                    role.workspace_id.as_deref(),
+                    role.connection_id.as_deref(),
+                    role.connection_name.as_deref(),
+                    (role.entity_type == "QUEUE").then_some(role.entity_name.as_str()),
+                    format!(
+                        "Revoked {} on {} {}",
+                        role.role, role.entity_type, role.entity_name
+                    ),
+                    Some(serde_json::json!({
+                        "targetUserId": role.user_id,
+                        "entityType": role.entity_type,
+                        "entityId": role.entity_id,
+                        "entityName": role.entity_name,
+                        "role": role.role,
+                    })),
+                )
+            } else {
+                (
+                    None,
+                    None,
+                    None,
+                    None,
+                    format!("Revoked role {role_id}"),
+                    None,
+                )
+            };
+        state
+            .audit_logs
+            .record(AuditEvent {
+                user_id: &actor.id,
+                user_email: None,
+                workspace_id,
+                connection_id,
+                connection_name,
+                queue_name,
+                action: "role.delete",
+                resource_type: "role",
+                resource_id: Some(&role_id),
+                summary,
+                metadata,
+                source: "web",
+            })
+            .await;
+    }
+    Ok(Json(deleted))
 }
 
 pub(crate) async fn role_options(

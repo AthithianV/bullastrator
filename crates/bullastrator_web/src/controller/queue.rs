@@ -1,6 +1,9 @@
 use crate::{
     controller::ApiResult,
-    models::{queue::PauseRequest, user::AuthenticatedUser},
+    models::{
+        queue::{ObliterateRequest, PauseRequest},
+        user::AuthenticatedUser,
+    },
 };
 use axum::{
     Extension, Json,
@@ -128,4 +131,39 @@ pub(crate) async fn pause_queue(
         })
         .await;
     Ok(Json(result))
+}
+
+pub(crate) async fn obliterate_queue(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((connection_id, queue)): Path<(String, String)>,
+    Json(request): Json<ObliterateRequest>,
+) -> ApiResult<Json<String>> {
+    let queue_service = state.get_queue_service(&connection_id).await?;
+
+    queue_service
+        .obliterate_queue_service(&queue, request.force, &user.id)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: Some(&queue),
+            action: "queue.obliterate",
+            resource_type: "queue",
+            resource_id: Some(&queue),
+            summary: format!(
+                "Obliterated queue {}{}",
+                queue,
+                if request.force { " (forced)" } else { "" }
+            ),
+            metadata: Some(serde_json::json!({ "force": request.force })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(format!("Obliterated queue {queue}")))
 }

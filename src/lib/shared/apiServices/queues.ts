@@ -29,4 +29,10 @@ export const QUEUE_ROUTES: Record<string, WebCommand> = {
       `/queues/${id(args.connectionId, "connectionId")}/${id(args.queueName, "queueName")}/pause`,
     body: (args) => ({ paused: args.shouldPause }),
   },
+  obliterate_queue: {
+    method: "POST",
+    path: (args) =>
+      `/queues/${id(args.connectionId, "connectionId")}/${id(args.queueName, "queueName")}/obliterate`,
+    body: (args) => ({ force: Boolean(args.force) }),
+  },
 };

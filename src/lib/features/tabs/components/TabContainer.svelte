@@ -61,17 +61,6 @@
     const handleCloseTab = async (e: MouseEvent, tabId: string) => {
         e.stopPropagation();
         e.preventDefault();
-
-        if (tabStore.activeTab === tabId && tabQuery.data) {
-            const newActiveTabId = tabStore.moveToNextTabOnClose(
-                tabId,
-                tabQuery.data,
-            );
-
-            if (newActiveTabId) {
-                await setActiveTabMutateAsync(newActiveTabId);
-            }
-        }
         closeTab(tabId);
     };
 
@@ -161,7 +150,9 @@
                                                 "rounded-full p-2",
                                                 "text-[10px] text-white font-semibold italics",
                                             )}
-                                            style={avatarStyle(tab.connectionColor)}
+                                            style={avatarStyle(
+                                                tab.connectionColor,
+                                            )}
                                         >
                                             {tab.connectionLabel}
                                         </Avatar.Fallback>

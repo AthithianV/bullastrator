@@ -149,7 +149,16 @@ export const useDeleteTab = () => {
   const queryClient = useQueryClient();
 
   return createMutation(() => ({
-    mutationFn: (id: string) => invokeWrapper<void>("delete_tab", { id }),
+    mutationFn: async (id: string) => {
+      const allTabs = queryClient.getQueryData<ReadTabModel[]>(TAB_QUERY_KEY) ?? [];
+      if (tabStore.activeTab === id && allTabs.length > 0) {
+        const newActiveTabId = tabStore.moveToNextTabOnClose(id, allTabs);
+        if (newActiveTabId) {
+          await invokeWrapper<void>("set_active_tab", { tabId: newActiveTabId });
+        }
+      }
+      return invokeWrapper<void>("delete_tab", { id });
+    },
     onSuccess: (_result, deletedId) => {
       // Optimistically remove from list
       queryClient.setQueryData<ReadTabModel[]>(TAB_QUERY_KEY, (oldData) => {

@@ -356,13 +356,18 @@ impl UserRepository {
     }
 
     pub async fn get_user_id(&self, token_hash: &str) -> Result<Option<String>> {
-        Ok(sqlx::query_scalar(
+        Ok(self.get_session_user(token_hash).await?.map(|(id, _)| id))
+    }
+
+    pub async fn get_session_user(&self, token_hash: &str) -> Result<Option<(String, String)>> {
+        Ok(sqlx::query_as(
             r#"
-            SELECT user_id
-            FROM sessions
-            WHERE token_hash = ?
-              AND revoked_at IS NULL
-              AND expires_at > CURRENT_TIMESTAMP
+            SELECT s.user_id, u.role
+            FROM sessions s
+            INNER JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ?
+              AND s.revoked_at IS NULL
+              AND s.expires_at > CURRENT_TIMESTAMP
             "#,
         )
         .bind(token_hash)

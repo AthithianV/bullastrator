@@ -65,7 +65,9 @@ impl FromStr for AccessScope {
             "ALL" => Some(Self::ALL),
             _ => None,
         }
-        .ok_or_else(|| WorkspacePermissionError::InvalidRole(format!("Invalid access scope: {scope}")))
+        .ok_or_else(|| {
+            WorkspacePermissionError::InvalidRole(format!("Invalid access scope: {scope}"))
+        })
     }
 }
 

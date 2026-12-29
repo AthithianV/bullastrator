@@ -120,6 +120,47 @@ pub async fn pause_queue(
 }
 
 #[command]
+pub async fn obliterate_queue(
+    state: State<'_, AppState>,
+    connection_id: String,
+    queue_name: String,
+    force: Option<bool>,
+) -> Result<String, String> {
+    let user_id = user_id(&state).await?;
+    let force = force.unwrap_or(false);
+    let service = state
+        .get_queue_service(&connection_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .obliterate_queue_service(&queue_name, force, &user_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user_id,
+            user_email: None,
+            workspace_id: None,
+            connection_id: Some(&connection_id),
+            connection_name: None,
+            queue_name: Some(&queue_name),
+            action: "queue.obliterate",
+            resource_type: "queue",
+            resource_id: Some(&queue_name),
+            summary: format!(
+                "Obliterated queue {}{}",
+                queue_name,
+                if force { " (forced)" } else { "" }
+            ),
+            metadata: Some(serde_json::json!({ "force": force })),
+            source: "desktop",
+        })
+        .await;
+    Ok(format!("Obliterated queue {queue_name}"))
+}
+
+#[command]
 pub async fn get_queue_details(
     state: State<'_, AppState>,
     connection_id: String,

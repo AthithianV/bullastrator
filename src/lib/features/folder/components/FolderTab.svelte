@@ -442,7 +442,7 @@
                                 />
                                 <span>
                                     Scanning Redis for queues… {totalQueues} found
-                                    so far. You can switch tabs while this runs.
+                                    so far. This will take 5 to 10 minutes. You can switch tabs while this runs.
                                 </span>
                             </div>
                         {/if}

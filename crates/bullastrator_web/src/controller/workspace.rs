@@ -155,20 +155,41 @@ pub(crate) async fn add_member(
     Path(workspace_id): Path<String>,
     Json(request): Json<AddMemberRequest>,
 ) -> ApiResult<Json<WorkspaceMember>> {
-    Ok(Json(
-        state
-            .workspaces
-            .add_member(
-                &workspace_id.clone(),
-                &user.id,
-                CreateWorkspaceMember {
-                    user_id: request.user_id,
-                    workspace_id,
-                    role: request.role,
-                },
-            )
-            .await?,
-    ))
+    let target_user_id = request.user_id.clone();
+    let role = request.role;
+    let member = state
+        .workspaces
+        .add_member(
+            &workspace_id,
+            &user.id,
+            CreateWorkspaceMember {
+                user_id: request.user_id,
+                workspace_id: workspace_id.clone(),
+                role: request.role,
+            },
+        )
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &user.id,
+            user_email: None,
+            workspace_id: Some(&workspace_id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.member_add",
+            resource_type: "workspace_member",
+            resource_id: Some(&target_user_id),
+            summary: format!("Added member {} with role {}", target_user_id, role),
+            metadata: Some(serde_json::json!({
+                "targetUserId": target_user_id,
+                "role": role,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(member))
 }
 
 pub(crate) async fn update_member(
@@ -177,12 +198,31 @@ pub(crate) async fn update_member(
     Path((workspace_id, user_id)): Path<(String, String)>,
     Json(request): Json<UpdateWorkspaceMember>,
 ) -> ApiResult<Json<WorkspaceMember>> {
-    Ok(Json(
-        state
-            .workspaces
-            .update_member(&actor.id, &user_id, &workspace_id, request)
-            .await?,
-    ))
+    let member = state
+        .workspaces
+        .update_member(&actor.id, &user_id, &workspace_id, request)
+        .await?;
+    state
+        .audit_logs
+        .record(AuditEvent {
+            user_id: &actor.id,
+            user_email: None,
+            workspace_id: Some(&workspace_id),
+            connection_id: None,
+            connection_name: None,
+            queue_name: None,
+            action: "workspace.member_update",
+            resource_type: "workspace_member",
+            resource_id: Some(&user_id),
+            summary: format!("Updated member {} role to {}", user_id, member.role),
+            metadata: Some(serde_json::json!({
+                "targetUserId": user_id,
+                "role": member.role,
+            })),
+            source: "web",
+        })
+        .await;
+    Ok(Json(member))
 }
 
 pub(crate) async fn remove_member(
@@ -190,10 +230,30 @@ pub(crate) async fn remove_member(
     Extension(actor): Extension<AuthenticatedUser>,
     Path((workspace_id, user_id)): Path<(String, String)>,
 ) -> ApiResult<Json<u64>> {
-    Ok(Json(
+    let deleted = state
+        .workspaces
+        .remove_member(&actor.id, &user_id, &workspace_id)
+        .await?;
+    if deleted > 0 {
         state
-            .workspaces
-            .remove_member(&actor.id, &user_id, &workspace_id)
-            .await?,
-    ))
+            .audit_logs
+            .record(AuditEvent {
+                user_id: &actor.id,
+                user_email: None,
+                workspace_id: Some(&workspace_id),
+                connection_id: None,
+                connection_name: None,
+                queue_name: None,
+                action: "workspace.member_remove",
+                resource_type: "workspace_member",
+                resource_id: Some(&user_id),
+                summary: format!("Removed member {}", user_id),
+                metadata: Some(serde_json::json!({
+                    "targetUserId": user_id,
+                })),
+                source: "web",
+            })
+            .await;
+    }
+    Ok(Json(deleted))
 }
