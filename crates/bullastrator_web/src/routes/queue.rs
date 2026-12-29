@@ -27,4 +27,8 @@ pub fn routes() -> Router<AppState> {
             "/queues/{connection_id}/{queue_name}/pause",
             post(controller::queue::pause_queue),
         )
+        .route(
+            "/queues/{connection_id}/{queue_name}/obliterate",
+            post(controller::queue::obliterate_queue),
+        )
 }
