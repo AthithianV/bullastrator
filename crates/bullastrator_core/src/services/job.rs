@@ -379,11 +379,6 @@ impl JobService {
 
         let script = Script::new(script_content);
 
-        script
-            .load_async(&mut *redis_conn)
-            .await
-            .context("Failed to load script")?;
-
         let include_failed_reason_arg = if include_failed_reason { "1" } else { "0" };
 
         let mut all_jobs: Vec<serde_json::Value> = Vec::new();
@@ -706,12 +701,6 @@ impl JobService {
         let keys = key_gen(&self.prefix, &queue_name);
 
         let script = Script::new(script_content);
-
-        // Pre-load the script into Redis memory to ensure we use EVALSHA in the pipeline
-        script
-            .load_async(&mut *redis_conn)
-            .await
-            .context("Failed to load script")?;
         let mut all_job_ids = Vec::with_capacity(jobs.len());
 
         for chunk in jobs.chunks(200) {
@@ -737,8 +726,10 @@ impl JobService {
                 pipe.invoke_script(&invocation);
             }
 
-            // Execute the chunk
-            let results: Vec<String> = pipe.query_async(&mut *redis_conn).await?;
+            // Execute the chunk with cached SCRIPT LOAD + single NOSCRIPT retry
+            let results: Vec<String> = self
+                .query_script_pipe(&mut redis_conn, &script, &pipe)
+                .await?;
             all_job_ids.extend(results);
         }
 
@@ -798,9 +789,6 @@ impl JobService {
 
         let script = Script::new(script_content);
 
-        // Pre-load to ensure performance
-        script.load_async(&mut *redis_conn).await?;
-
         let mut all_results = Vec::with_capacity(job_ids.len());
 
         // 1. Chunk the retries (300 is a safe middle ground)
@@ -828,7 +816,9 @@ impl JobService {
 
             // 2. Execute chunk and map result
             // BullMQ scripts usually return 1 for success or a negative code for failure
-            let chunk_results: Vec<i64> = pipe.query_async(&mut *redis_conn).await?;
+            let chunk_results: Vec<i64> = self
+                .query_script_pipe(&mut redis_conn, &script, &pipe)
+                .await?;
             all_results.extend(chunk_results.iter().map(|r| r.to_string()));
         }
 
@@ -895,10 +885,6 @@ impl JobService {
 
         let (script_content, key_gen) = self.bull_driver.search();
         let script = Script::new(script_content);
-        script
-            .load_async(&mut *redis_conn)
-            .await
-            .context("Failed to load search script")?;
         let key = key_gen(prefix, queue_name, status);
 
         let batch_size = MAX_SEARCH_BATCH_SIZE;
@@ -1017,9 +1003,6 @@ impl JobService {
         let (script_content, key_gen) = self.bull_driver.promote();
         let script = Script::new(script_content);
 
-        // Pre-load the script to ensure the pipe uses EVALSHA internally
-        script.load_async(&mut *redis_conn).await?;
-
         let prefix = format!("{}:{}:", self.connection_pool.prefix, queue_name);
 
         let mut all_results = Vec::with_capacity(job_ids.len());
@@ -1047,7 +1030,9 @@ impl JobService {
 
             // 3. Execute and map
             // Results: 0 = Success, -3 = Job not found in delayed set
-            let chunk_results: Vec<i64> = pipe.query_async(&mut *redis_conn).await?;
+            let chunk_results: Vec<i64> = self
+                .query_script_pipe(&mut redis_conn, &script, &pipe)
+                .await?;
             all_results.extend(chunk_results.iter().map(|r| r.to_string()));
         }
 
@@ -1103,9 +1088,6 @@ impl JobService {
         let (script_content, key_gen) = self.bull_driver.remove();
         let script = Script::new(script_content);
 
-        // Pre-load the script
-        script.load_async(&mut *redis_conn).await?;
-
         let prefix = format!("{}:{}:", self.connection_pool.prefix, queue_name);
 
         let remove_children_val = if remove_children { "1" } else { "0" };
@@ -1136,7 +1118,9 @@ impl JobService {
 
             // 3. Execute and map
             // Results: 1 = Successfully removed, 0 = Job not found
-            let chunk_results: Vec<i64> = pipe.query_async(&mut *redis_conn).await?;
+            let chunk_results: Vec<i64> = self
+                .query_script_pipe(&mut redis_conn, &script, &pipe)
+                .await?;
             all_results.extend(chunk_results.iter().map(|r| r.to_string()));
         }
 
@@ -1237,6 +1221,32 @@ impl JobService {
             "Successfully deleted {} matching jobs from {}",
             deleted, suffix
         ))
+    }
+    async fn query_script_pipe<T: redis::FromRedisValue>(
+        &self,
+        redis_conn: &mut deadpool_redis::Connection,
+        script: &Script,
+        pipe: &redis::Pipeline,
+    ) -> Result<T> {
+        self.connection_pool
+            .ensure_script_loaded(redis_conn, script)
+            .await
+            .context("Failed to load script")?;
+
+        match pipe.query_async::<T>(&mut **redis_conn).await {
+            Ok(val) => Ok(val),
+            Err(err) if RedisConnection::is_noscript_error(&err) => {
+                self.connection_pool.invalidate_script(script.get_hash());
+                self.connection_pool
+                    .ensure_script_loaded(redis_conn, script)
+                    .await
+                    .context("Failed to reload script after NOSCRIPT")?;
+                pipe.query_async::<T>(&mut **redis_conn)
+                    .await
+                    .context("Failed to execute script pipeline after reload")
+            }
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
