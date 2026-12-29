@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use sqlx::{
     SqlitePool,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
 use crate::migration::MIGRATION_TABLE;
@@ -67,7 +67,10 @@ pub async fn initialize_database_at(data_path: &Path) -> anyhow::Result<SqlitePo
 
     let options = SqliteConnectOptions::new()
         .filename(data_path)
-        .create_if_missing(true);
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(std::time::Duration::from_secs(5));
     let pool = SqlitePoolOptions::new().connect_with(options).await?;
 
     run_migrations(&pool).await?;
