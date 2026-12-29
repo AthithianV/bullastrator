@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-bench"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-cli"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-core"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-desktop"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "bullastrator-core",
  "bullastrator-storage",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-storage"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "bullastrator-web"
-version = "0.2.8"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
