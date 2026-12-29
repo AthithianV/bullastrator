@@ -302,10 +302,28 @@ async fn deleting_active_workspace_switches_user_to_another_accessible_workspace
 
     let admin_active = ctx.workspaces.active_optional(&admin.id).await.unwrap();
     let member_active = ctx.workspaces.active_optional(&member.id).await.unwrap();
-    assert_eq!(admin_active.as_ref().map(|w| w.id.as_str()), Some(ws2.id.as_str()));
-    assert_eq!(member_active.as_ref().map(|w| w.id.as_str()), Some(ws2.id.as_str()));
+    assert_eq!(
+        admin_active.as_ref().map(|w| w.id.as_str()),
+        Some(ws2.id.as_str())
+    );
+    assert_eq!(
+        member_active.as_ref().map(|w| w.id.as_str()),
+        Some(ws2.id.as_str())
+    );
 
     ctx.workspaces.delete(&ws2.id, &admin.id).await.unwrap();
-    assert!(ctx.workspaces.active_optional(&admin.id).await.unwrap().is_none());
-    assert!(ctx.workspaces.active_optional(&member.id).await.unwrap().is_none());
+    assert!(
+        ctx.workspaces
+            .active_optional(&admin.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        ctx.workspaces
+            .active_optional(&member.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

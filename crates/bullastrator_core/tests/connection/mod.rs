@@ -502,7 +502,12 @@ async fn granular_folder_and_queue_roles_enforce_least_privilege_and_precedence(
     assert!(initial_folders[0].queues.is_empty());
     assert!(
         ctx.connections
-            .authorize_queue(&conn.id, "billing-invoices", &member.id, ConnectionRole::VIEWER)
+            .authorize_queue(
+                &conn.id,
+                "billing-invoices",
+                &member.id,
+                ConnectionRole::VIEWER
+            )
             .await
             .is_err()
     );
@@ -593,20 +598,35 @@ async fn granular_folder_and_queue_roles_enforce_least_privilege_and_precedence(
     // Verify effective permissions.
     assert_eq!(
         ctx.connections
-            .authorize_queue(&conn.id, "billing-invoices", &member.id, ConnectionRole::EDITOR)
+            .authorize_queue(
+                &conn.id,
+                "billing-invoices",
+                &member.id,
+                ConnectionRole::EDITOR
+            )
             .await
             .unwrap(),
         "EDITOR"
     );
     assert!(
         ctx.connections
-            .authorize_queue(&conn.id, "billing-refunds", &member.id, ConnectionRole::EDITOR)
+            .authorize_queue(
+                &conn.id,
+                "billing-refunds",
+                &member.id,
+                ConnectionRole::EDITOR
+            )
             .await
             .is_err()
     );
     assert_eq!(
         ctx.connections
-            .authorize_queue(&conn.id, "billing-refunds", &member.id, ConnectionRole::VIEWER)
+            .authorize_queue(
+                &conn.id,
+                "billing-refunds",
+                &member.id,
+                ConnectionRole::VIEWER
+            )
             .await
             .unwrap(),
         "VIEWER"

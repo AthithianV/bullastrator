@@ -142,7 +142,10 @@ async fn audit_logs_enforce_admin_access_filter_paginate_and_clear() {
         .unwrap();
     assert_eq!(ws1_page.total, 1);
     assert_eq!(ws1_page.items[0].user_email, "ws-admin@example.com");
-    assert_eq!(ws1_page.items[0].connection_name.as_deref(), Some("Prod Redis"));
+    assert_eq!(
+        ws1_page.items[0].connection_name.as_deref(),
+        Some("Prod Redis")
+    );
     assert!(
         ctx.audit_logs
             .list(
@@ -209,5 +212,8 @@ async fn audit_logs_enforce_admin_access_filter_paginate_and_clear() {
         .await
         .unwrap();
     assert_eq!(remaining.total, 1);
-    assert_eq!(remaining.items[0].workspace_id.as_deref(), Some(ws2.id.as_str()));
+    assert_eq!(
+        remaining.items[0].workspace_id.as_deref(),
+        Some(ws2.id.as_str())
+    );
 }
