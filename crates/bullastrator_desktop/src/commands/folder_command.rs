@@ -140,11 +140,28 @@ pub async fn toggle_queue_in_folder(
 ) -> Result<bool, String> {
     let user_id = user_id(&state).await?;
     let existing = state.folders.get(&folder_id, &user_id).await.ok().flatten();
+    let queue_name = state.folders.get_queue_name(&queue_id).await.ok().flatten();
     let added = state
         .folders
         .toggle_queue(&folder_id, &queue_id, &user_id)
         .await
         .map_err(|error| error.to_string())?;
+    let folder_label = existing
+        .as_ref()
+        .map(|f| f.title.as_str())
+        .unwrap_or(&folder_id);
+    let queue_label = queue_name.as_deref().unwrap_or(&queue_id);
+    let (action, summary) = if added {
+        (
+            "folder.add_queue",
+            format!("Added queue {queue_label} to folder {folder_label}"),
+        )
+    } else {
+        (
+            "folder.remove_queue",
+            format!("Removed queue {queue_label} from folder {folder_label}"),
+        )
+    };
     state
         .audit_logs
         .record(AuditEvent {
@@ -153,19 +170,16 @@ pub async fn toggle_queue_in_folder(
             workspace_id: None,
             connection_id: existing.as_ref().map(|f| f.connection_id.as_str()),
             connection_name: None,
-            queue_name: None,
-            action: "folder.toggle_queue",
+            queue_name: queue_name.as_deref(),
+            action,
             resource_type: "folder",
             resource_id: Some(&folder_id),
-            summary: format!(
-                "{} queue in folder {}",
-                if added { "Added" } else { "Removed" },
-                existing
-                    .as_ref()
-                    .map(|f| f.title.as_str())
-                    .unwrap_or(&folder_id)
-            ),
-            metadata: Some(serde_json::json!({ "queueId": queue_id, "added": added })),
+            summary,
+            metadata: Some(serde_json::json!({
+                "queueId": queue_id,
+                "queueName": queue_name,
+                "added": added,
+            })),
             source: "desktop",
         })
         .await;

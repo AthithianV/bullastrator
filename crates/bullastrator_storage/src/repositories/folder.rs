@@ -176,6 +176,15 @@ impl FolderRepository {
         )
     }
 
+    pub async fn get_queue_name(&self, queue_id: &str) -> Result<Option<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT queue_name FROM queues WHERE id = ?")
+                .bind(queue_id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
     pub async fn toggle_queue_in_folder(&self, folder_id: &str, queue_id: &str) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         let existing = sqlx::query_scalar::<_, i64>(
