@@ -60,8 +60,7 @@ fn deserializes_legacy_and_new_job_filters() {
     );
 
     let negated: JobFilterType =
-        serde_json::from_str(r#"{"type":"FailedReason","value":"timeout","negate":true}"#)
-            .unwrap();
+        serde_json::from_str(r#"{"type":"FailedReason","value":"timeout","negate":true}"#).unwrap();
     assert_eq!(
         negated,
         JobFilterType::FailedReason {
