@@ -412,9 +412,7 @@ impl UserRoleRepository {
                 .fetch_one(&self.pool)
                 .await?;
                 if !has_connection_role {
-                    bail!(
-                        "User must have access to the connection before assigning folder roles"
-                    );
+                    bail!("User must have access to the connection before assigning folder roles");
                 }
 
                 sqlx::query(
@@ -442,9 +440,7 @@ impl UserRoleRepository {
                 .fetch_one(&self.pool)
                 .await?;
                 if !has_connection_role {
-                    bail!(
-                        "User must have access to the connection before assigning queue roles"
-                    );
+                    bail!("User must have access to the connection before assigning queue roles");
                 }
 
                 sqlx::query(
@@ -599,14 +595,14 @@ impl UserRoleRepository {
                 tx.commit().await?;
                 result.rows_affected()
             }
-            "FOLDER" => sqlx::query(
-                "DELETE FROM user_folder_roles WHERE user_id = ? AND folder_id = ?",
-            )
-            .bind(user_id)
-            .bind(entity_id)
-            .execute(&self.pool)
-            .await?
-            .rows_affected(),
+            "FOLDER" => {
+                sqlx::query("DELETE FROM user_folder_roles WHERE user_id = ? AND folder_id = ?")
+                    .bind(user_id)
+                    .bind(entity_id)
+                    .execute(&self.pool)
+                    .await?
+                    .rows_affected()
+            }
             "QUEUE" => {
                 sqlx::query("DELETE FROM user_queue_roles WHERE user_id = ? AND queue_id = ?")
                     .bind(user_id)
